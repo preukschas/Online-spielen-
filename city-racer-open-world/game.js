@@ -506,7 +506,8 @@ function airportAction(){
   const dest=airports[1-here];
   const boardingAllowed=flight.phase==='parked'&&flight.stop===here&&flight.phaseTime<AIRLINE_STAND_SECONDS-2;
   const remaining=flight.stop===here
-    ?(flight.phase==='parked'?0:(AIRLINE_TRAVEL_SECONDS*(1-flight.progress)+AIRLINE_STAND_SECONDS+AIRLINE_TRAVEL_SECONDS))
+    ?(flight.phase==='parked'?(boardingAllowed?0:(AIRLINE_STAND_SECONDS-flight.phaseTime+AIRLINE_TRAVEL_SECONDS+AIRLINE_STAND_SECONDS+AIRLINE_TRAVEL_SECONDS))
+      :(AIRLINE_TRAVEL_SECONDS*(1-flight.progress)+AIRLINE_STAND_SECONDS+AIRLINE_TRAVEL_SECONDS))
     :(flight.phase==='parked'?(AIRLINE_STAND_SECONDS-flight.phaseTime+AIRLINE_TRAVEL_SECONDS)
       :AIRLINE_TRAVEL_SECONDS*(1-flight.progress));
   const arrivalText=boardingAllowed?'Regional Air steht bereit.':
