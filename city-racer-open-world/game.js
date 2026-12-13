@@ -1131,6 +1131,17 @@ function addMotorbike(){
 let player={x:5,z:20,y:0,vertical:0,heading:0,cameraYaw:0,camPitch:0.15,car:null};
 const avatar=makeHuman('#253d55');
 scene.add(avatar.group);
+// A tiny visible 3D device sits in the character's raised hand.
+// The larger touch display is composited in front of the camera for iPad play.
+const avatarPhone=new THREE.Group();
+box(avatarPhone,.53,1.02,.12,'#131d2b',0,0,0);
+box(avatarPhone,.45,.86,.025,'#82bce0',0,0,-.076);
+box(avatarPhone,.18,.025,.02,'#142d3e',0,.44,-.095);
+avatarPhone.position.set(.77,1.91,-.44);
+avatarPhone.rotation.set(-.3,-.24,.15);
+avatarPhone.visible=false;
+avatar.group.add(avatarPhone);
+const phoneResponders=[];
 const heroCars=[];
 let collisionCooldown=0;
 let qualitySamples=0,qualityTime=0,qualityReduced=false;
@@ -1260,7 +1271,7 @@ try{
     state.wins=Math.max(0,Number(data.wins)||0);
     state.owned=!!data.owned;
     state.deliveries=Math.max(0,Number(data.deliveries)||0);
-    state.inventory=Array.isArray(data.inventory)?data.inventory.slice(0,40):[];
+    state.inventory=Array.isArray(data.inventory)?data.inventory.slice(0,160):[];
     state.built=!!data.built;
     state.burgled=Array.isArray(data.burgled)?data.burgled.filter(Number.isInteger).slice(0,20):[];
     rail.tickets=Math.max(0,Math.min(99,Number(data.trainTickets)||0));
@@ -1472,8 +1483,64 @@ function openModal(title,desc,options){
   $('modal').classList.remove('hidden');
 }
 function closeModal(){showModal=false;$('modal').classList.add('hidden');}
+function phoneIsOpen(){return !!window.DMPCityPhone?.isOpen();}
+function closePhone(){window.DMPCityPhone?.close();}
+function openPhone(){
+  if(!state.inventory.includes('Smartphone')){
+    toast('📱 Du brauchst zuerst ein Smartphone aus dem CITY MARKT (270 € Spielgeld).',4);
+    return;
+  }
+  if(!playing||showModal)return;
+  if(!window.DMPCityPhone?.open()){
+    toast('📵 Smartphone-App konnte nicht geladen werden.',3);
+  }
+}
+function gameEmergency(number){
+  // Fictional in-game response ONLY. There is deliberately no tel: link,
+  // call API or outside service call (especially for 110 and 112).
+  const isPolice=number==='110',target={x:player.x+4,z:player.z+4};
+  for(const [dx,dz] of [[4,4],[-4,3],[3,-5],[-5,-4],[7,0]]){
+    if(!wallCollision(player.x+dx,player.z+dz)){
+      target.x=player.x+dx;target.z=player.z+dz;break;
+    }
+  }
+  const responder=makeHuman(isPolice?'#274d8c':'#d9ece7',isPolice?'#c29779':'#caa18e');
+  responder.group.position.set(target.x,0,target.z);
+  scene.add(responder.group);
+  phoneResponders.push({g:responder.group,ttl:20,kind:number});
+  toast(isPolice?'🚓 Spiel-Polizei kommt zu dir!':'🚑 Spiel-Rettungsdienst ist unterwegs!',4);
+}
+function updatePhoneResponders(dt){
+  for(let i=phoneResponders.length-1;i>=0;i--){
+    const entry=phoneResponders[i];entry.ttl-=dt;
+    entry.g.rotation.y+=dt*.15;
+    if(entry.ttl<=0){scene.remove(entry.g);phoneResponders.splice(i,1);}
+  }
+}
+function initPhone(){
+  const phone=window.DMPCityPhone;
+  if(!phone){console.warn('CITY PHONE not available');return;}
+  phone.init({
+    onOpen:()=>{
+      avatarPhone.visible=true;
+      input.forward=0;input.side=0;input.gas=false;input.brake=false;
+      stickValue.x=0;stickValue.y=0;centerStick();
+      for(const key of Object.keys(keys))keys[key]=false;
+      toast('📱 Dein Smartphone – Tippe auf eine App!',2);
+    },
+    onClose:()=>{avatarPhone.visible=false;},
+    onCall:gameEmergency,
+    getLocation:()=>{
+      const country=flight.side===1?'Frankreich':'Deutschland';
+      const here=airports[flight.side];
+      return {country,x:player.x,z:player.z,
+        airport:Math.hypot(player.x-here.gate.x,player.z-here.gate.z)};
+    }
+  });
+}
 function showInventory(){
-  if(!playing||rail.onboard||flight.onboard)return;
+  if(!playing)return;
+  if(phoneIsOpen()){closePhone();return;}
   const counts=new Map();
   for(const item of state.inventory)counts.set(item,(counts.get(item)||0)+1);
   const lines=counts.size?[...counts].map(([item,count])=>item+' × '+count).join(' · '):'Du hast noch keine Sachen. Besuche den City Markt oder das Café.';
@@ -1482,8 +1549,10 @@ function showInventory(){
       {label:'🧃 Getränk verwenden',disabled:!state.inventory.includes('Getränk'),run:()=>useItem('Getränk')},
       {label:'🥪 Sandwich essen',disabled:!state.inventory.includes('Sandwich'),run:()=>useItem('Sandwich')},
       {label:'🍰 Kuchen essen',disabled:!state.inventory.includes('Kuchen'),run:()=>useItem('Kuchen')},
+      {label:state.inventory.includes('Smartphone')?'📱 Smartphone aus der Tasche holen':'📱 Smartphone – erst im CITY MARKT kaufen · 270 €',
+       disabled:!state.inventory.includes('Smartphone'),primary:state.inventory.includes('Smartphone'),run:openPhone},
       {label:'🍞 Toast essen',disabled:!state.inventory.includes('Toast'),run:()=>useItem('Toast')},
-      {label:'Schließen',primary:true,run:()=>{}}
+      {label:'Schließen',run:()=>{}}
   ]);
 }
 function useItem(name){
@@ -1496,7 +1565,9 @@ function showShop(s){
     openModal('🛒 City Markt','Du bist im Laden. Wähle eine Ware. Alles kostet nur virtuelles Spielgeld.',[
       {label:'🥤 Getränk · 15 €',run:()=>spend(15,()=>{state.inventory.push('Getränk');toast('Getränk gekauft!')})},
       {label:'🎒 Rucksack · 80 €',run:()=>spend(80,()=>{state.inventory.push('Rucksack');toast('Rucksack im Inventar!')})},
-      {label:'📱 Smartphone · 270 €',run:()=>spend(270,()=>{state.inventory.push('Smartphone');toast('Smartphone gekauft!')})}
+      {label:state.inventory.includes('Smartphone')?'✅ Smartphone bereits gekauft':'📱 Smartphone kaufen · 270 €',
+       disabled:state.inventory.includes('Smartphone'),
+       run:()=>spend(270,()=>{state.inventory.push('Smartphone');toast('📱 Smartphone gekauft! Öffne 🎒 Inventar, um es herauszuholen.');})}
     ]);
   }else if(s.id==='cars'){
     openModal('🏎️ Veloce Autohaus',state.owned?'Dein Sportwagen wartet vor dem Autohaus.':'Ein echter Sportwagen für 950 € Spielgeld. Verdiene Geld durch Jobs und Rennen!',[
@@ -2036,12 +2107,12 @@ function tick(t){
     input.side=Number(!!keys.KeyD||!!keys.ArrowRight)-Number(!!keys.KeyA||!!keys.ArrowLeft)+stickValue.x;
     input.forward=THREE.MathUtils.clamp(input.forward,-1,1);input.side=THREE.MathUtils.clamp(input.side,-1,1);
     input.sprint=!!keys.ShiftLeft||!!keys.ShiftRight||touchSprint;
-    if(crimeState.arrestTime>0||rail.onboard||flight.onboard){}else if(player.car)updateCar(dt);else updateFoot(dt);
+    if(crimeState.arrestTime>0||rail.onboard||flight.onboard||phoneIsOpen()){}else if(player.car)updateCar(dt);else updateFoot(dt);
     updateRail(dt);
     updateFlight(dt);
     updateAIFlights();
     updateLevelCrossing(dt);
-    updateNPCs(dt);updateWanted(dt);updateTrafficLights();updateTraffic(dt);updateBicycles(dt);updatePoliceAndHeli(dt);updateCrime(dt);updateMission(dt);updateShopsRoof();
+    updateNPCs(dt);updateWanted(dt);updatePhoneResponders(dt);updateTrafficLights();updateTraffic(dt);updateBicycles(dt);updatePoliceAndHeli(dt);updateCrime(dt);updateMission(dt);updateShopsRoof();
   }
   updateCamera(dt);
   if(playing){
@@ -2065,6 +2136,10 @@ function tick(t){
 const stickValue={x:0,y:0};let touchSprint=false;
 function setupControls(){
   window.addEventListener('keydown',e=>{
+    if(phoneIsOpen()){
+      if(e.code==='Escape'||e.code==='KeyI'){e.preventDefault();closePhone();}
+      return;
+    }
     if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code))e.preventDefault();
     keys[e.code]=true;
     if(e.repeat)return;
@@ -2095,7 +2170,7 @@ function setupControls(){
   }
   $('closeModal').addEventListener('click',closeModal);
   $('modal').addEventListener('click',e=>{if(e.target===$('modal'))closeModal();});
-  $('help').addEventListener('click',()=>openModal('🎮 Steuerung & Ziele','iPad: linker Joystick bewegt den Menschen bzw. lenkt das Auto. Gas und Bremse im Auto rechts. Wische rechts über die Stadt, um dich umzusehen. PC: WASD, E Aktion, F Ein-/Aussteigen, V Perspektive, Leertaste springen, Shift sprinten, R Rennen am blauen Marker. Der goldene Wagen ist kostenlos geliehen. Jobs bringen 350 €, Rennen bis 650 €. Der rote Sportwagen kostet 950 €. NEU: Flughafen im Osten (der Wegweiser zeigt die Entfernung). Flugticket am Terminal für 100 € kaufen, beim stehenden Flugzeug mit AKTION einsteigen und nach Frankreich fliegen. Rückflüge brauchen ebenfalls ein Ticket. Der Bahnübergang liegt westlich der City: Bei herannahendem Zug schließen Schranken automatisch – davor halten! NEU: Dein eigenes Wohnhaus liegt im Südwesten (Küche mit Toast, WC und Bett). Das rote Motorrad steht neben dem Haus, kostenlos fahren mit F. G = Schlagen, H = Spielfiguren berauben bzw. Einbruch an einer fremden Tür, E = Wertsachen mitnehmen. Alles nur im Spiel ohne Blut; die Polizei fahndet bei Straftaten. Berge mit Aussichtspunkt liegen nördlich der Stadt. NEU VERSION 1.4: Fünf Regionalflugzeuge sind zu sehen, vier davon fliegen KI-Landeanflüge. REGIONAL AIR fliegt jetzt häufiger und schneller; das Terminal zeigt die ungefähre Wartezeit. Im Regionalzug kannst du die Ich-Perspektive nutzen, durch die Fenster schauen und den Schaffner sehen. Drücke im Zug E bzw. AKTION für Fensterplatz links/rechts oder Mittelgang und V bzw. den Kamera-Knopf für Außenansicht. Die Regionalzüge haben jetzt echte Sitzreihen. NEU VERSION 1.3: Nach dem Flug landest du in einer eigenen französischen Landschaft, die mit 2.600 × 1.250 Metern genauso groß ist wie die CITY-Region. Entdecke das Flusstal mit Brücken, Weinberge, Lavendelfelder, drei französische Dörfer, einen Markt, ein Château, Wälder und Hügel. Am französischen Flughafen steht ein kostenloser Mietwagen. Beim grünen Paket-Symbol am Flughafen gibt es einen französischen Lieferjob mit 200 € Belohnung. Für Rückflug nach Deutschland brauchst du am französischen Automaten erneut ein Flugticket für 100 €. Beide Länder werden im Spielstand gemerkt.',[{label:'Alles klar!',primary:true,run:()=>{}}]));
+  $('help').addEventListener('click',()=>openModal('🎮 Steuerung & Ziele','iPad: linker Joystick bewegt den Menschen bzw. lenkt das Auto. Gas und Bremse im Auto rechts. Wische rechts über die Stadt, um dich umzusehen. PC: WASD, E Aktion, F Ein-/Aussteigen, V Perspektive, Leertaste springen, Shift sprinten, R Rennen am blauen Marker. Der goldene Wagen ist kostenlos geliehen. Jobs bringen 350 €, Rennen bis 650 €. Der rote Sportwagen kostet 950 €. NEU: Flughafen im Osten (der Wegweiser zeigt die Entfernung). Flugticket am Terminal für 100 € kaufen, beim stehenden Flugzeug mit AKTION einsteigen und nach Frankreich fliegen. Rückflüge brauchen ebenfalls ein Ticket. Der Bahnübergang liegt westlich der City: Bei herannahendem Zug schließen Schranken automatisch – davor halten! NEU: Dein eigenes Wohnhaus liegt im Südwesten (Küche mit Toast, WC und Bett). Das rote Motorrad steht neben dem Haus, kostenlos fahren mit F. G = Schlagen, H = Spielfiguren berauben bzw. Einbruch an einer fremden Tür, E = Wertsachen mitnehmen. Alles nur im Spiel ohne Blut; die Polizei fahndet bei Straftaten. 📱 NEU 1.5: Im CITY MARKT Smartphone für 270 € kaufen, dann oben auf 🎒 INVENTAR und auf Smartphone aus der Tasche holen tippen. Vor deinem Gesicht erscheint das bedienbare Handy mit Blockwelt-Bauspiel, Snake, Stadtplan, Nachrichten und dem Telefon. Unter 110/112 werden ausschließlich fiktive Spielfiguren in City Racer gerufen, niemals echte Notrufstellen. Handy mit ✕ wegstecken. Berge mit Aussichtspunkt liegen nördlich der Stadt. NEU VERSION 1.4: Fünf Regionalflugzeuge sind zu sehen, vier davon fliegen KI-Landeanflüge. REGIONAL AIR fliegt jetzt häufiger und schneller; das Terminal zeigt die ungefähre Wartezeit. Im Regionalzug kannst du die Ich-Perspektive nutzen, durch die Fenster schauen und den Schaffner sehen. Drücke im Zug E bzw. AKTION für Fensterplatz links/rechts oder Mittelgang und V bzw. den Kamera-Knopf für Außenansicht. Die Regionalzüge haben jetzt echte Sitzreihen. NEU VERSION 1.3: Nach dem Flug landest du in einer eigenen französischen Landschaft, die mit 2.600 × 1.250 Metern genauso groß ist wie die CITY-Region. Entdecke das Flusstal mit Brücken, Weinberge, Lavendelfelder, drei französische Dörfer, einen Markt, ein Château, Wälder und Hügel. Am französischen Flughafen steht ein kostenloser Mietwagen. Beim grünen Paket-Symbol am Flughafen gibt es einen französischen Lieferjob mit 200 € Belohnung. Für Rückflug nach Deutschland brauchst du am französischen Automaten erneut ein Flugticket für 100 €. Beide Länder werden im Spielstand gemerkt.',[{label:'Alles klar!',primary:true,run:()=>{}}]));
   $('fullscreen').addEventListener('click',()=>{const e=document.documentElement;if(document.fullscreenElement)document.exitFullscreen();else if(e.requestFullscreen)e.requestFullscreen().catch(()=>toast('Vollbild nicht verfügbar'));});
   $('start').addEventListener('click',()=>{$('veil').style.display='none';playing=true;lastFrame=performance.now();toast('Willkommen in City Racer! Folge dem gelben Marker.',4);});
   const area=$('stick');let pointer=null;
@@ -2129,7 +2204,7 @@ function changeCamera(){
   $('camera').textContent=firstPerson?'👁 Ich':'👁 Außen';
   toast(firstPerson?'Ich-Perspektive':'Außenkamera',1.2);
 }
-initialise();setupControls();
+initialise();setupControls();initPhone();
 loadMessage.textContent='✅ Stadt geladen. Viel Spaß!';
 $('start').disabled=false;
 requestAnimationFrame(tick);
