@@ -67,6 +67,13 @@ function sign(text,x,y,z,width=10,color='#ffffff',bg='#163047',parent=scene) {
   m.position.set(x,y,z);parent.add(m);
   return m;
 }
+// Front facades face negative Z: reverse their signs so text isn't mirrored
+// when read from the street. Other signs may face positive Z as before.
+function frontSign(...args){
+  const mesh=sign(...args);
+  mesh.rotation.y=Math.PI;
+  return mesh;
+}
 const ground=box(scene,2600,0.5,1250,'#719368',620,-.43,0);
 const roads=[-315,-210,-105,0,105,210,315];
 const additionalEastRoads=[420,525];
@@ -144,23 +151,23 @@ function createShop(def){
   box(root,w,wall,1,'#c6d3d8',x,wall/2,z+d/2);
   box(root,1,wall,d,'#c6d3d8',x-w/2,wall/2,z);
   box(root,1,wall,d,'#c6d3d8',x+w/2,wall/2,z);
-  const gap=10, side=(w-gap)/2;
+  const gap=def.type==='cars'?22:10, side=(w-gap)/2;
   box(root,side,wall,1,'#9faeb4',x-(gap+side)/2,wall/2,front);
   box(root,side,wall,1,'#9faeb4',x+(gap+side)/2,wall/2,front);
   box(root,gap,1.6,1,'#c2d1d5',x,wall-.8,front);
   const glazing=new THREE.MeshStandardMaterial({color:'#9bc4d5',roughness:.16,metalness:.15,transparent:true,opacity:.34});
   box(root,side-3,4.4,.1,null,x-(gap+side)/2,3.9,front-.60,glazing);
   box(root,side-3,4.4,.1,null,x+(gap+side)/2,3.9,front-.60,glazing);
-  // Two visible sliding door leaves; passage stays open between them.
+  // Both doors stay visibly slid aside. The showroom opening fits a car; shop doors fit pedestrians.
   box(root,.24,5.25,.3,'#d0e3e8',x-gap/2,2.7,front-.42);
   box(root,.24,5.25,.3,'#d0e3e8',x+gap/2,2.7,front-.42);
   box(root,2.1,4.8,.09,null,x-gap/2+1.14,2.45,front-.35,glazing);
   box(root,2.1,4.8,.09,null,x+gap/2-1.14,2.45,front-.35,glazing);
   box(root,1.1,.12,.25,'#e9dfb5',x-gap/2+2.9,2.6,front-.55);
   box(root,1.1,.12,.25,'#e9dfb5',x+gap/2-2.9,2.6,front-.55);
-  box(root,w,1.5,d,'#425563',x,wall+.75,z);
+  const roofBase=box(root,w,1.5,d,'#425563',x,wall+.75,z);
   const roof=box(root,w,.55,d,'#323f49',x,wall+1.67,z);
-  sign(def.name,x,7.8,front-1.12,Math.min(w*.70,29),'#ffe6aa','#162b3b',root);
+  frontSign(def.name,x,7.8,front-1.12,Math.min(w*.70,29),'#ffe6aa','#162b3b',root);
   box(root,18,1.35,3,'#755c49',x,0.73,z+9);
   box(root,16,.15,2,'#d6c5a5',x,1.48,z+9);
   for(let i=0;i<4;i++)box(root,3.3,2.1,1.7,'#7996a2',x-22+i*15,1.12,z+23);
@@ -169,8 +176,18 @@ function createShop(def){
     const showcase=createCar('#dd5141',true);
     showcase.group.position.set(x+17,0,z+18);scene.add(showcase.group);
   }
-  if(def.type==='service')sign('TANKEN + TUNING',x,5,front-3,24,'#ffe2ac','#5a4035',root);
-  shops.push({...def,w,d,front,door:gap,roof});
+  if(def.type==='service')frontSign('TANKEN + TUNING',x,5,front-3,24,'#ffe2ac','#5a4035',root);
+  if(def.type==='cars'){
+    // Visible open garage frame and broad exit lane directly onto the street.
+    for(const dir of [-1,1]){
+      box(root,.32,wall,.42,'#e4ddd0',x+dir*(gap/2),wall/2,front-.3);
+      box(root,1.3,.24,2.1,'#e8c879',x+dir*(gap/2-1),.17,front-3.1);
+    }
+    box(root,gap+.8,.55,.72,'#e6c6a2',x,wall-.3,front-.3);
+    box(root,gap-2,.12,5,'#8ca1a5',x,.13,front-3.6);
+    frontSign('🚘 AUSFAHRT',x,wall+.65,front-1.45,17,'#faf4e5','#2a5969',root);
+  }
+  shops.push({...def,w,d,front,door:gap,roof,roofBase});
 }
 function tree(x,z,size=1){
   obstacles.push({x,z,r:.55*size});
@@ -654,7 +671,7 @@ function frenchVillage(name,x,z,count){
     const pz=z+Math.sin(ang)*(44+Math.floor(i%4)*19);
     frenchVilla(px,pz,15+(i%3)*3,14+(i%2)*3,roofs[i%roofs.length],warm[i%warm.length]);
   }
-  sign(name,x,9,z-36,34,'#f5e9c7','#54735d');
+  frontSign(name,x,9,z-36,34,'#f5e9c7','#54735d');
   france.landmarks.push({name,x,z});
 }
 function frenchTreesAndFields(){
@@ -714,7 +731,7 @@ function frenchLandmarks(){
     for(let n=0;n<3;n++)box(scene,3,5,.25,'#5e7887',castleX+side*26,5+n*5,castleZ-20.2);
   }
   solids.push({x:castleX,z:castleZ,w:75,d:40});
-  sign('CHÂTEAU DE RIVIÈRE',castleX,23,castleZ-23,37,'#fff8df','#72584d');
+  frontSign('CHÂTEAU DE RIVIÈRE',castleX,23,castleZ-23,37,'#fff8df','#72584d');
   france.landmarks.push({name:'Château',x:castleX,z:castleZ});
   const chapelX=3990,chapelZ=270;
   box(scene,24,13,33,'#e8d9bf',chapelX,6.5,chapelZ);
@@ -722,7 +739,7 @@ function frenchLandmarks(){
   box(scene,8,25,8,'#e0d3be',chapelX,12.5,chapelZ-16);
   const steeple=new THREE.Mesh(new THREE.ConeGeometry(7,9,6),material('#96705e'));
   steeple.position.set(chapelX,29,chapelZ-16);scene.add(steeple);
-  sign('ÉGLISE',chapelX,18,chapelZ-17,15,'#fff5d3','#67735e');
+  frontSign('ÉGLISE',chapelX,18,chapelZ-17,15,'#fff5d3','#67735e');
   solids.push({x:chapelX,z:chapelZ,w:24,d:33});
   france.landmarks.push({name:'Église',x:chapelX,z:chapelZ});
   // Market near the eastern village.
@@ -734,7 +751,7 @@ function frenchLandmarks(){
     for(const sid of [-1,1])for(const zd of [-1,1])
       box(scene,.25,4,.25,'#e0d9c4',xx+sid*4.5,2.0,marketZ+zd*3);
   }
-  sign('MARCHÉ PROVENÇAL',marketX,6.8,marketZ-11,38,'#fff6df','#6a7963');
+  frontSign('MARCHÉ PROVENÇAL',marketX,6.8,marketZ-11,38,'#fff6df','#6a7963');
   france.landmarks.push({name:'Marché',x:marketX,z:marketZ});
   for(const m of [
     {x:4685,z:-455,r:75,h:70},
@@ -1012,7 +1029,7 @@ function createGasStation(){
   box(scene,48,5.6,.12,null,x,3.2,z+16.5,shopGlass);
   box(scene,50,1.2,26,'#315a63',x,7.35,z+28);
   box(scene,11,4,.13,'#487382',x,3.3,z+16.35);
-  sign('CITY TANK',x,8.8,z+15.95,24,'#fcf3dc','#22586a');
+  frontSign('CITY TANK',x,8.8,z+15.95,24,'#fcf3dc','#22586a');
   solids.push({x,z:z+28,w:48,d:23});
   box(scene,67,.85,28,'#f0f1e7',x,8,z-13);
   for(const px of [x-29,x+29])for(const pz of [z-23,z-3])box(scene,.85,7,.85,'#d1d7d4',px,3.5,pz);
@@ -1022,7 +1039,7 @@ function createGasStation(){
     box(scene,2.4,.8,1.8,'#348b77',pump.x,3.6,pump.z);
     box(scene,1.4,.9,.12,'#263f50',pump.x,2.5,pump.z-.82);
     box(scene,.4,1.65,.4,'#152a32',pump.x+1.25,2,pump.z);
-    sign('PUMPE '+(i+1),pump.x,4.75,pump.z-1.1,5,'#fff6b1','#257a72');
+    frontSign('PUMPE '+(i+1),pump.x,4.75,pump.z-1.1,5,'#fff6b1','#257a72');
   });
   // Counter is visible behind the glass, staffed by two cashiers.
   box(scene,13,1.4,2.8,'#7b5d46',x,1.0,z+26);
@@ -1033,7 +1050,7 @@ function createGasStation(){
     scene.add(clerk.group);
     box(scene,1.3,.45,.35,'#354b56',px,2.2,z+26);
   }
-  sign('TANKSTELLE →',x,5.2,z-39,24,'#fff8ca','#205d63');
+  frontSign('TANKSTELLE →',x,5.2,z-39,24,'#fff8ca','#205d63');
 }
 function createPrison(){
   const {x,z,w,d}=prison;
@@ -1050,7 +1067,7 @@ function createPrison(){
   // A guarded entrance and exterior fence form a visible prison campus.
   box(scene,9,6,.25,'#4a5660',x,3,z-d/2-.22);
   box(scene,4,5,.28,'#253440',x,2.6,z-d/2-.44);
-  sign('STADTGEFÄNGNIS',x,15,z-d/2-1,34,'#f5ebd2','#25394b');
+  frontSign('STADTGEFÄNGNIS',x,15,z-d/2-1,34,'#f5ebd2','#25394b');
   for(const side of [-1,1])for(let k=-1;k<=1;k++){
     box(scene,.27,4.8,10,'#b9c2c5',x+side*36,2.4,z+k*12);
   }
@@ -1290,8 +1307,10 @@ const deliveryMarkers=[marker(-115,21,'#5bffab'),marker(125,21,'#5bffab'),marker
 deliveryMarkers.forEach(m=>m.visible=false);
 const checkpoint=marker(0,-105,'#50edff');checkpoint.visible=false;
 const vehicleLoan=addHeroCar(11,-29,'#d8ae54','City Compact (Leihwagen)',0,false,false,true);
-const personal=addHeroCar(157,21,'#c74237','Veloce GT',950,state.owned,true,false);
-personal.group.visible=state.owned; // Showroom preview is already inside. Purchased car appears outside.
+// Place the owned car inside the open dealership's *central* drivable exit lane,
+// facing negative Z towards the street. Existing saves own this car too.
+const personal=addHeroCar(157.5,35,'#c74237','Veloce GT',950,state.owned,true,false);
+personal.group.visible=state.owned;
 const npcRace=createCar('#46bee6',true);scene.add(npcRace.group);npcRace.group.visible=false;
 function collectiblesCreate(){
   const locs=[[-16,-70],[40,-109],[-175,-110],[-95,74],[105,115],[175,-105],[-213,140],[0,206],[-178,0],[104,-209],[207,28],[-3,-206]];
@@ -1325,7 +1344,7 @@ function buildHouse(){
   box(scene,1.3,5.6,.2,'#714d37',x-4.6,3,z-d/2-.66);
   box(scene,1.3,5.6,.2,'#714d37',x+4.6,3,z-d/2-.66);
   home.roof=box(scene,w+2,1.1,d+2,'#465b63',x,7.65,z);
-  sign('🏠 MEIN ZUHAUSE',x,8.6,z-d/2-1.35,28,'#fff9dd','#285e55');
+  frontSign('🏠 MEIN ZUHAUSE',x,8.6,z-d/2-1.35,28,'#fff9dd','#285e55');
   // Living room: sofa and TV.
   box(scene,10,1.1,3.3,'#5b8277',x-10,.74,z-5);
   box(scene,10,1.8,.9,'#5b8277',x-10,1.75,z-3.7);
@@ -1381,7 +1400,7 @@ function createTargetHome(x,z){
   const door=box(scene,7.6,6,.25,'#674c38',x,3,front-.55);
   const lock={x,z:front,w:7.6,d:.6};
   solids.push(lock);
-  sign('WOHNHAUS',x,12,front-.6,20,'#fff8dd','#4f625b');
+  frontSign('WOHNHAUS',x,12,front-.6,20,'#fff8dd','#4f625b');
   // Interior furniture is visible when the roof hides.
   box(scene,8,1.1,3,'#7b968c',x-8,.65,centerZ+4);
   box(scene,8,2,.8,'#72918b',x-8,1.6,centerZ+5);
@@ -1570,8 +1589,8 @@ function showShop(s){
        run:()=>spend(270,()=>{state.inventory.push('Smartphone');toast('📱 Smartphone gekauft! Öffne 🎒 Inventar, um es herauszuholen.');})}
     ]);
   }else if(s.id==='cars'){
-    openModal('🏎️ Veloce Autohaus',state.owned?'Dein Sportwagen wartet vor dem Autohaus.':'Ein echter Sportwagen für 950 € Spielgeld. Verdiene Geld durch Jobs und Rennen!',[
-      {label:state.owned?'✅ Veloce GT bereits gekauft':'🚘 Veloce GT kaufen · 950 €',disabled:state.owned,primary:true,run:()=>spend(950,()=>{state.owned=true;personal.owned=true;personal.group.visible=true;toast('Veloce GT gehört jetzt dir!')})}
+    openModal('🏎️ Veloce Autohaus',state.owned?'Dein Sportwagen steht im Autohaus. Die große Ausfahrt ist jetzt befahrbar!':'Ein Sportwagen für 950 € Spielgeld: Nach dem Kauf steht er im Autohaus. Fahre durch die breite offene Ausfahrt auf die Straße!',[
+      {label:state.owned?'✅ Veloce GT bereits gekauft':'🚘 Veloce GT kaufen · 950 €',disabled:state.owned,primary:true,run:()=>spend(950,()=>{state.owned=true;personal.owned=true;personal.group.visible=true;toast('🚘 Veloce GT gekauft! Steig ein und fahre geradeaus durch die breite Autohaus-Ausfahrt!')})}
     ]);
   }else if(s.id==='cafe'){
     openModal('☕ City Café','Bestelle etwas zu essen. Bezahlen geht mit deinem verdienten Spielgeld.',[
@@ -1832,8 +1851,16 @@ function wallCollision(x,z,radius=.65,isVehicle=false){
   for(const s of shops){
     const dx=Math.abs(x-s.x),front=s.front,back=s.z+s.d/2, half=s.w/2;
     if(dx<half+radius && z>front-radius && z<back+radius){
-      // Shop doors are for pedestrians, never for vehicles.
-      if(isVehicle)return true;
+      if(isVehicle){
+        // Only cars in the Autohaus may use its large open showroom doorway.
+        // Narrow central exit corridor remains open until the road is reached.
+        // All side walls, other shops and the back of the showroom stay solid.
+        const usableHalfWidth=s.door/2-radius-.35;
+        const insideDriveout=s.id==='cars'&&
+          dx<usableHalfWidth&&z<front+24-radius;
+        if(!insideDriveout)return true;
+        continue;
+      }
       const sidewall=dx>half-0.3-radius;
       const rearwall=z>back-0.3-radius;
       const frontwall=z<front+0.5+radius && dx>s.door/2-radius;
@@ -1969,7 +1996,9 @@ function updateShopsRoof(){
     b.roof.visible=!(b.open&&Math.abs(player.x-b.x)<18&&player.z>b.z&&player.z<b.centerZ+16);
   }
   for(const s of shops){
-    s.roof.visible=!(Math.abs(player.x-s.x)<s.w/2-1&&player.z>s.front&&player.z<s.z+s.d/2);
+    const showCeiling=!(Math.abs(player.x-s.x)<s.w/2-1&&player.z>s.front&&player.z<s.z+s.d/2);
+    s.roof.visible=showCeiling;
+    if(s.roofBase)s.roofBase.visible=showCeiling;
   }
 }
 function updateCamera(dt){
