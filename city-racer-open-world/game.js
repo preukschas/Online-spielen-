@@ -2179,6 +2179,9 @@ function wallCollision(x,z,radius=.65,isVehicle=false){
   if(x>1920-radius&&x<2200+radius)return true;
   if(france.built&&x>=2200&&x<=4800&&riverCollision(x,z,radius))return true;
   if(isVehicle&&crossingCollision(x,z,radius))return true;
+  // Shopping inside EDEKA is for pedestrians and carts, not road vehicles.
+  if(isVehicle&&Math.abs(x-edeka.x)<edeka.w/2+radius&&
+    z>edeka.front-radius&&z<edeka.z+edeka.d/2+radius)return true;
   if(isVehicle)for(const o of obstacles){if(Math.hypot(x-o.x,z-o.z)<o.r+radius)return true;}
   if(isVehicle&&garageRailingCollision(x,z,radius,player.car))return true;
   for(const hill of mountainBases){if(Math.hypot(x-hill.x,z-hill.z)<hill.r+radius)return true;}
