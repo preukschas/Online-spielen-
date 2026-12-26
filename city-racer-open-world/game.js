@@ -2303,6 +2303,7 @@ function createAtlanticCoast(){
     const foam=new THREE.Line(bg,new THREE.LineBasicMaterial({
       color:'#e4ffff',transparent:true,opacity:.69
     }));
+    foam.frustumCulled=false; // dynamic crest positions must not use a stale zero-size bounding sphere
     scene.add(foam);atlantic.foam.push({line:foam,index:i});
   }
   const board=makeSurfBoard('#f2bb5b');
@@ -2423,7 +2424,8 @@ function updateSurf(dt){
   const throttle=Math.max(0,input.forward)+(input.gas?1:0);
   const brake=Math.max(0,-input.forward)+(input.brake?1:0);
   const steer=THREE.MathUtils.clamp(input.side,-1,1);
-  atlantic.heading+=steer*dt*(1.15+atlantic.speed*.045);
+  const turn=steer*dt*(1.15+atlantic.speed*.045);
+  atlantic.heading+=turn;player.cameraYaw+=turn;
   // Atlantic waves travel toward the beach; catching a crest supplies a boost.
   const directionToBeach=Math.max(0,Math.cos(atlantic.heading));
   const boost=atlantic.z>600?2.3*directionToBeach*Math.max(0,
