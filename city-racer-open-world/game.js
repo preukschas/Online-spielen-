@@ -13,6 +13,20 @@ try {
     throw second;
   }
 }
+let swMapData,buildSchutterwaldWorld;
+try {
+  loadMessage.textContent='🗺️ Lade echte Schutterwald-GP-Kartendaten …';
+  const swRes=await fetch('./schutterwald-map.json?v=20');
+  if(!swRes.ok)throw new Error('GP-Kartendatei HTTP '+swRes.status);
+  swMapData=await swRes.json();
+  if(swMapData.points.length<2000||swMapData.buildings.length<1000)
+    throw new Error('Schutterwald-Kartendaten unvollständig');
+  ({buildSchutterwaldWorld}=await import('./schutterwald-world.js?v=20'));
+} catch (error) {
+  loadMessage.textContent='Schutterwald-Karte konnte nicht geladen werden: '+error.message;
+  throw error;
+}
+let swWorld=null;
 let renderer;
 try {
   renderer = new THREE.WebGLRenderer({antialias: true, powerPreference:'high-performance'});
@@ -79,10 +93,9 @@ const roads=[-315,-210,-105,0,105,210,315];
 const additionalEastRoads=[420,525];
 const solids=[],shops=[],cars=[],npcs=[],traffic=[],collectibles=[],objects=[];
 const obstacles=[],trafficLights=[],pedestrianLights=[],crosswalkers=[],bicycles=[],mountainBases=[],burglarHomes=[];
-const garages=[{x:-262.5,z:157.5,name:'CITY PARKHAUS WEST',roof:null},
-               {x:472.5,z:-157.5,name:'CITY PARKHAUS OST',roof:null}];
-const edeka={x:367.5,z:157.5,w:68,d:67,front:124,roof:null,
-  products:[],cart:null,carrying:false,basket:[],register:{x:390,z:133},cartStation:{x:347.5,z:119}};
+const garages=[]; // Real Schutterwald map: no invented multi-storey garages.
+const edeka={x:799,z:30,w:68,d:67,front:-3.5,roof:null,
+  products:[],cart:null,carrying:false,basket:[],register:{x:820,z:6},cartStation:{x:779,z:-9}};
 const groceryCatalog=[
   {name:'Äpfel',price:12,color:'#db5d41'},
   {name:'Brot',price:17,color:'#b88f5a'},
@@ -93,16 +106,16 @@ const groceryCatalog=[
   {name:'Eier',price:15,color:'#eee6ce'},
   {name:'Schokolade',price:13,color:'#6b483c'}
 ];
-const home={x:-157.5,z:-157.5,w:40,d:35,roof:null};
+const home={x:-329,z:8,w:40,d:35,roof:null};
 const busStops=[
-  {x:0,z:105,name:'CITY MARKT'},
-  {x:315,z:105,name:'EDEKA'},
-  {x:735,z:105,name:'FLUGHAFEN-OST'},
-  {x:735,z:315,name:'NEUSTADT'},
-  {x:735,z:469,name:'ATLANTIKSTRAND'},
-  {x:315,z:315,name:'PARKHAUS'},
-  {x:0,z:315,name:'STADTPARK'},
-  {x:0,z:-315,name:'SCHWARZWALDWEG'}
+  {x:50.6,z:181.7,name:'ORTSMITTE'},
+  {x:93,z:236,name:'RATHAUS'},
+  {x:799,z:30,name:'EDEKA OBERLE'},
+  {x:900,z:128,name:'AUTOHAUS STAHL'},
+  {x:440,z:-840,name:'BAGGERSEE'},
+  {x:-406,z:-1922,name:'LANGHURST'},
+  {x:-892,z:-520,name:'WALDSTADION'},
+  {x:-652,z:1198,name:'HÖFEN'}
 ];
 const cityBuses=[],busRide={bus:null,seat:0};
 const mountainPeaks=[
@@ -117,14 +130,14 @@ const atlantic={shoreZ:535,seaMin:540,seaMax:1210,seaMesh:null,
 const crimeState={wanted:0,seconds:0,punchWait:0,attackTime:0,arrestTime:0};
 const rail={x:-351,stations:[{name:'Hauptbahnhof CITY',z:-190},{name:'Walddorf',z:248}],train:null,onboard:false,tickets:0,phase:0,dir:1,stop:0,locked:false,gates:[],gateClosed:false};
 const airports=[
-  {name:'CITY INTERNATIONAL',country:'Deutschland',gate:{x:735,z:-120},terminal:{x:735,z:-172},runway:{x:935,z:-220},parkX:835},
+  {name:'SPIEL-REISEPORTAL SCHUTTERWALD',country:'Deutschland',gate:{x:1830,z:-120},terminal:{x:1830,z:-172},runway:{x:1975,z:-220},parkX:1930},
   {name:'RIVIÈRE AÉROPORT',country:'Frankreich',gate:{x:2820,z:-120},terminal:{x:2820,z:-172},runway:{x:3000,z:-220},parkX:2960}
 ];
 const flight={plane:null,tickets:0,side:0,stop:0,phase:'parked',phaseTime:0,progress:0,onboard:false};
 const france={built:false,x:3500,z:0,w:2600,d:1250,bridges:[-105,150,375],roadsZ:[-105,150,375],roadsX:[2600,3020,3400,3800,4200,4600],rental:null,deliveries:0,activeJob:false,deliveryTarget:null,landmarks:[],ground:null,carMarket:null,cars:[]};
 const law={suspect:null,arrestTimer:0,prisoner:null};
 const prison={x:262.5,z:-262.5,w:65,d:65};
-const station={x:262.5,z:157.5,pumps:[{x:242,z:143},{x:262,z:143},{x:282,z:143}]};
+const station={x:390,z:-70,pumps:[{x:374,z:-85},{x:393,z:-85},{x:411,z:-85}]};
 let seed=809;
 function rng(){seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;}
 function colorBuilding(){
@@ -172,11 +185,11 @@ function genericBuilding(x,z,w,d,h) {
   solids.push({x,z,w,d});
 }
 const shopDefs=[
-  {id:'markt',type:'shop',name:'CITY MARKT',x:52.5,z:52.5,color:'#c9a97b'},
-  {id:'job',type:'job',name:'EXPRESS JOBS',x:-52.5,z:52.5,color:'#c6b78e'},
-  {id:'cars',type:'cars',name:'AUTOHAUS',x:157.5,z:52.5,color:'#a9bac7'},
-  {id:'cafe',type:'cafe',name:'CITY CAFÉ',x:-52.5,z:-52.5,color:'#ceb29f'},
-  {id:'service',type:'service',name:'WERKSTATT',x:157.5,z:-52.5,color:'#9dacb5'}
+  {id:'markt',type:'shop',name:'SPIELMARKT SCHUTTERWALD',x:225,z:251,color:'#c9a97b'},
+  {id:'job',type:'job',name:'SCHUTTERWALD JOBS',x:-20,z:145,color:'#c6b78e'},
+  {id:'cars',type:'cars',name:'AUTOHAUS STAHL',x:900,z:128,color:'#a9bac7'},
+  {id:'cafe',type:'cafe',name:'GASTHAUS PFLUG',x:334,z:140,color:'#ceb29f'},
+  {id:'service',type:'service',name:'WERKSTATT SCHUTTERWALD',x:390,z:-70,color:'#9dacb5'}
 ];
 // Two driveable parking garages with switchback ramps: right ramp to level 1,
 // cross over at the rear, left ramp to level 2. Elevation is part of car physics.
@@ -302,6 +315,7 @@ function createShoppingCart(){
 function createEdeka(){
   const {x,z,w,d,front}=edeka;
   const root=new THREE.Group();scene.add(root);
+  if(swWorld)root.position.y=swWorld.elevation(x,z);
   box(root,78,.14,77,'#8b9892',x,.07,z);
   box(root,w,.24,d,'#e1ded4',x,.13,z);
   // Real walls with wide central entry rather than a solid building block.
@@ -438,6 +452,7 @@ function updateEdekaCart(){
 function createShop(def){
   const x=def.x,z=def.z,w=66,d=64,front=z-d/2,wall=7;
   const root=new THREE.Group();scene.add(root);
+  if(swWorld)root.position.y=swWorld.elevation(x,z);
   box(root,w,.25,d,'#b4b2ac',x,.03,z);
   box(root,w,wall,1,'#c6d3d8',x,wall/2,z+d/2);
   box(root,1,wall,d,'#c6d3d8',x-w/2,wall/2,z);
@@ -620,6 +635,7 @@ function createRailway(){
   rail.train=train;rail.phase=0;rail.stop=0;rail.dir=1;
 }
 function nearestRailStop(){
+  if(swWorld)return -1;
   return rail.stations.findIndex(st=>Math.hypot(player.x-(rail.x+14),player.z-st.z)<29);
 }
 function sitInTrain(side){
@@ -1331,22 +1347,23 @@ function createBusModel(color='#e8cc5a',line='1'){
 }
 function createCityBuses(){
   for(const [index,stop] of busStops.entries()){
-    const postX=stop.x+11.7,postZ=stop.z+11.7;
-    cyl(scene,.18,4.1,'#53717d',postX,2.05,postZ);
+    const postX=stop.x+7,postZ=stop.z+7,y=swWorld.elevation(postX,postZ);
+    cyl(scene,.18,4.1,'#53717d',postX,y+2.05,postZ);
     const head=new THREE.Mesh(new THREE.SphereGeometry(.55,12,10),material('#d9b752'));
-    head.position.set(postX,4.15,postZ);head.scale.set(1,.20,1);scene.add(head);
-    frontSign('H · STADTBUS',postX,5,postZ-1.0,7,'#eafff5','#225a71');
-    box(scene,5,.44,1.75,'#8b9b9e',postX+2,.28,postZ+3);
-    box(scene,5,.90,.2,'#506c7a',postX+2,.92,postZ+3.8);
+    head.position.set(postX,y+4.15,postZ);head.scale.set(1,.20,1);scene.add(head);
+    frontSign('H · '+stop.name,postX,y+5,postZ-1.0,12,'#eafff5','#225a71');
+    box(scene,5,.44,1.75,'#8b9b9e',postX+2,y+.28,postZ+3);
   }
-  for(const [i,index] of [0,3].entries()){
+  for(const [i,index] of [0,4].entries()){
     const start=busStops[index];
     const g=createBusModel(i===0?'#ead15a':'#77b3d2',String(i+1));
-    g.position.set(start.x,0,start.z);scene.add(g);
+    g.position.set(start.x,swWorld.elevation(start.x,start.z),start.z);scene.add(g);
     cityBuses.push({group:g,x:start.x,z:start.z,heading:i===0?Math.PI/2:-Math.PI/2,
-      speed:i===0?18:17,stopIndex:index,dwell:8,routeId:i+1,boarded:false});
+      speed:i===0?18:17,stopIndex:index,dwell:8,routeId:i+1,boarded:false,
+      path:swWorld.route(start,busStops[(index+1)%busStops.length]),waypoint:1});
   }
 }
+
 function nearestBusStop(){
   if(player.car||rail.onboard||flight.onboard)return -1;
   return busStops.findIndex(stop=>near(player,stop,20));
@@ -1394,38 +1411,50 @@ function busAction(){
 }
 function updateCityBuses(dt){
   for(const bus of cityBuses){
-    if(bus.dwell>0){bus.dwell=Math.max(0,bus.dwell-dt);}
+    if(bus.dwell>0)bus.dwell=Math.max(0,bus.dwell-dt);
     else{
-      const next=busStops[(bus.stopIndex+1)%busStops.length];
-      const dx=next.x-bus.x,dz=next.z-bus.z,dist=Math.hypot(dx,dz);
-      if(dist<.0001||dist<=bus.speed*dt){
-        bus.x=next.x;bus.z=next.z;bus.stopIndex=(bus.stopIndex+1)%busStops.length;
-        bus.dwell=8;
-        if(busRide.bus===bus)toast('🚏 '+next.name+' erreicht. E / AKTION zum Aussteigen.',3);
-      }else{
-        const t=bus.speed*dt/dist,previous=bus.heading;
-        bus.x+=dx*t;bus.z+=dz*t;
-        bus.heading=Math.atan2(dx,-dz);
+      if(!bus.path?.length){
+        bus.path=swWorld.route(busStops[bus.stopIndex],busStops[(bus.stopIndex+1)%busStops.length]);
+        bus.waypoint=1;
+      }
+      let remaining=bus.speed*dt,guard=0;
+      while(remaining>0&&guard++<35){
+        const target=bus.path[bus.waypoint];
+        if(!target){
+          bus.stopIndex=(bus.stopIndex+1)%busStops.length;
+          const stop=busStops[bus.stopIndex];
+          bus.x=stop.x;bus.z=stop.z;bus.dwell=8;
+          bus.path=swWorld.route(stop,busStops[(bus.stopIndex+1)%busStops.length]);
+          bus.waypoint=1;
+          if(busRide.bus===bus)toast('🚏 '+stop.name+' erreicht. E / AKTION zum Aussteigen.',3);
+          break;
+        }
+        const dx=target[0]-bus.x,dz=target[1]-bus.z,dist=Math.hypot(dx,dz);
+        if(dist<.05){bus.waypoint++;continue;}
+        const heading=Math.atan2(dx,-dz),old=bus.heading;
+        bus.heading=heading;
         if(busRide.bus===bus){
-          // Keep the user's view oriented naturally as the bus turns,
-          // without preventing manual touch look-around.
-          let delta=bus.heading-previous;
+          let delta=heading-old;
           while(delta>Math.PI)delta-=Math.PI*2;
           while(delta< -Math.PI)delta+=Math.PI*2;
           player.cameraYaw+=delta;
         }
+        const moved=Math.min(remaining,dist);
+        bus.x+=dx/dist*moved;bus.z+=dz/dist*moved;
+        remaining-=moved;
+        if(moved>=dist-.001)bus.waypoint++;
       }
     }
-    bus.group.position.set(bus.x,0,bus.z);bus.group.rotation.y=-bus.heading;
+    bus.group.position.set(bus.x,swWorld.elevation(bus.x,bus.z),bus.z);
+    bus.group.rotation.y=-bus.heading;
   }
   if(busRide.bus){
-    const bus=busRide.bus;
-    player.x=bus.x;player.z=bus.z;player.y=0;
+    const bus=busRide.bus;player.x=bus.x;player.z=bus.z;
+    player.y=swWorld.elevation(bus.x,bus.z);
     avatar.group.visible=false;
   }
 }
-// Pedestrian crossings follow the vehicle phases: the walkers cross only
-// when the perpendicular traffic has red, and wait on the sidewalk otherwise.
+
 function pedestrianGreen(axis){
   const cycle=elapsed%24;
   return axis==='x'?cycle<10:(cycle>=12&&cycle<22);
@@ -1540,20 +1569,36 @@ function makeBicycle(x,z,color='#32b0a8'){
   g.position.set(x,0,z);scene.add(g);return g;
 }
 function createBicycles(){
-  for(const [i,p] of [[1,[-18,30]],[2,[23,118]],[3,[-118,-18]],[4,[115,218]]]){
-    const model=makeBicycle(p[0],p[1],i%2?'#2ac3af':'#ce805b');
-    bicycles.push({group:model,x:p[0],z:p[1],dir:i%2?1:-1});
+  if(!swWorld)return;
+  const graph=swWorld.map,edges=graph.edges.filter(e=>e[3]===0&&e[2]>=38);
+  for(let i=0;i<6;i++){
+    const e=edges[(i*113+8)%edges.length],a=graph.points[e[0]],b=graph.points[e[1]];
+    const model=makeBicycle(a[0],a[1],i%2?'#2ac3af':'#ce805b');
+    bicycles.push({group:model,gp:true,a,b,progress:.1+(i%3)*.25,
+      x:a[0],z:a[1],dir:i%2?1:-1});
   }
 }
+
 function updateBicycles(dt){
   for(const b of bicycles){
-    b.z+=b.dir*dt*3.2;
-    if(b.z>344)b.z=-344;if(b.z< -344)b.z=344;
-    b.group.position.set(b.x,0,b.z);
-    b.group.rotation.y=b.dir<0?0:Math.PI;
+    if(b.gp){
+      const dx=b.b[0]-b.a[0],dz=b.b[1]-b.a[1],len=Math.max(1,Math.hypot(dx,dz));
+      b.progress+=b.dir*dt*3.2/len;
+      if(b.progress>1){b.progress=1;b.dir=-1;}
+      if(b.progress<0){b.progress=0;b.dir=1;}
+      b.x=b.a[0]+dx*b.progress;b.z=b.a[1]+dz*b.progress;
+      b.group.position.set(b.x,swWorld.elevation(b.x,b.z),b.z);
+      b.group.rotation.y=-Math.atan2(dx*b.dir,-dz*b.dir);
+    }else{
+      b.z+=b.dir*dt*3.2;
+      if(b.z>344)b.z=-344;if(b.z< -344)b.z=344;
+      b.group.position.set(b.x,0,b.z);
+      b.group.rotation.y=b.dir<0?0:Math.PI;
+    }
     for(const axle of b.group.userData.wheels||[])axle.rotation.x+=b.dir*dt*3.2/.59;
   }
 }
+
 function mustStopAtRed(x,z,heading,speed){
   if(speed<=0)return false;
   const horizontal=Math.abs(Math.sin(heading))>.70;
@@ -1671,7 +1716,7 @@ function createGasStation(){
   box(scene,48,5.6,.12,null,x,3.2,z+16.5,shopGlass);
   box(scene,50,1.2,26,'#315a63',x,7.35,z+28);
   box(scene,11,4,.13,'#487382',x,3.3,z+16.35);
-  frontSign('CITY TANK',x,8.8,z+15.95,24,'#fcf3dc','#22586a');
+  frontSign('SPIEL-TANKSTELLE',x,8.8,z+15.95,24,'#fcf3dc','#22586a');
   solids.push({x,z:z+28,w:48,d:23});
   box(scene,67,.85,28,'#f0f1e7',x,8,z-13);
   for(const px of [x-29,x+29])for(const pz of [z-23,z-3])box(scene,.85,7,.85,'#d1d7d4',px,3.5,pz);
@@ -1811,15 +1856,15 @@ function makeMotorbike(){
   return {group:g,rider};
 }
 function addMotorbike(){
-  const obj=makeMotorbike(),x=-153,z=-192;
-  obj.group.position.set(x,0,z);scene.add(obj.group);
+  const obj=makeMotorbike(),x=home.x+6,z=home.z-27;
+  obj.group.position.set(x,swWorld?swWorld.elevation(x,z):0,z);scene.add(obj.group);
   sign('DEIN MOTORRAD',x+8,5.0,z+1,15,'#fff3d7','#4d392f');
   const bike={group:obj.group,name:'DMP Moto 250',x,z,heading:0,speed:0,max:37,
     accel:24,health:100,fuel:100,loaner:true,owned:true,bike:true,price:0,rider:obj.rider};
   cars.push(bike);
   return bike;
 }
-let player={x:5,z:20,y:0,vertical:0,heading:0,cameraYaw:0,camPitch:0.15,car:null};
+let player={x:50.6,z:181.7,y:0,vertical:0,heading:0,cameraYaw:0,camPitch:0.15,car:null};
 const avatar=makeHuman('#253d55');
 scene.add(avatar.group);
 // A tiny visible 3D device sits in the character's raised hand.
@@ -1846,19 +1891,20 @@ function addHeroCar(x,z,color,name,price,owned=false,sport=false,loaner=false,ki
   cars.push(entry);heroCars.push(entry);return entry;
 }
 function createNPCs(){
-  for(let i=0;i<24;i++){
+  if(!swWorld)return;
+  const graph=swWorld.map,usable=graph.edges.filter(e=>e[3]===0&&e[2]>=42);
+  for(let i=0;i<32;i++){
+    const e=usable[(i*51+23)%usable.length];
+    const a=graph.points[e[0]],b=graph.points[e[1]];
     const hue=['#395867','#8c695f','#5d697d','#937b62','#315d5a'][i%5];
     const npc=makeHuman(hue,i%3?'#d1a37f':'#9f7256');
-    const pathRoad=roads[i%roads.length];
-    const axis=i%2?'x':'z';
-    const fixed=pathRoad+(i%4<2?-14:14);
-    const t=-330+rng()*660;
-    npc.group.position.set(axis==='z'?fixed:t,0,axis==='z'?t:fixed);
-    scene.add(npc.group);
-    npcs.push({g:npc.group,legs:npc.legs,axis,fixed,t,dir:i%3===0?-1:1,speed:.8+rng()*1.2,phase:rng()*5,robbed:false,stunned:0});
+    const t=.12+(i%6)*.12,x=a[0]+(b[0]-a[0])*t,z=a[1]+(b[1]-a[1])*t;
+    npc.group.position.set(x,swWorld.elevation(x,z),z);scene.add(npc.group);
+    npcs.push({g:npc.group,legs:npc.legs,gp:true,a,b,progress:t,
+      dir:i%3===0?-1:1,speed:.8+rng()*1.2,phase:rng()*5,robbed:false,stunned:0});
   }
 }
-// Driver NPCs visibly leave stationary traffic cars and get back in.
+
 function addTrafficDriver(car,color='#7189a1'){
   const rider=makeHuman(color,'#caa07c');
   rider.group.scale.set(.86,.86,.86);
@@ -1900,23 +1946,22 @@ function updateTrafficDriver(t,dt){
   if(time>=12){t.parked=false;t.parkElapsed=0;t.door.rotation.y=0;person.visible=false;}
 }
 function createTraffic(){
-  for(let i=0;i<18;i++){
-    const colors=['#889ca7','#b6aa99','#7f9291','#b4bac5','#b06f61','#6e8496'];
+  if(!swWorld)return;
+  const graph=swWorld.map;
+  const good=graph.edges.filter(e=>e[3]===0&&e[2]>=42);
+  const colors=['#889ca7','#b6aa99','#7f9291','#b4bac5','#b06f61','#6e8496'];
+  for(let i=0;i<20;i++){
+    const e=good[(i*79+14)%good.length],a=graph.points[e[0]],b=graph.points[e[1]];
     const car=createCar(colors[i%colors.length],i%7===0);
     scene.add(car.group);
-    const axis=i%2?'x':'z',road=roads[(i+2)%roads.length];
-    const dir=i%3===0?-1:1;
-    const t={g:car.group,x:axis==='z'?road+(dir>0?3:-3):(-335+i*36),
-      z:axis==='x'?road+(dir>0?-3:3):(-335+i*36),
-      axis,dir,speed:8+(i%5)*1.8,french:false,stopAfter:11+i*2};
+    const t={g:car.group,x:(a[0]+b[0])/2,z:(a[1]+b[1])/2,
+      gp:true,from:e[0],to:e[1],speed:6+(i%6)*1.3,dir:1,
+      axis:'z',french:false,stopAfter:12+i*2.7};
     traffic.push(t);
     if(i%3===0)addTrafficDriver(t,colors[i%colors.length]);
   }
 }
 
-let helicopter=null;
-let heliBlades=null;
-let patrolCar=null;
 function createPoliceAndHeli(){
   // Patrol vehicle stays on the northern extension, safely off the initial road crossing.
   patrolCar=createCar('#eff2f5',false);
@@ -2022,20 +2067,20 @@ try{
 let day=0.27,playing=false,firstPerson=false,showModal=false,race=null,elapsed=0,toastUntil=0,lastFrame=performance.now();
 const input={forward:0,side:0,gas:false,brake:false,sprint:false};
 const keys={};
-const jobMarker=marker(-27,21,'#ffd167');
-const raceMarker=marker(0,-30,'#72d9ff');
-const deliveryMarkers=[marker(-115,21,'#5bffab'),marker(125,21,'#5bffab'),marker(-9,125,'#5bffab')];
+const jobMarker=marker(-20,126,'#ffd167');
+const raceMarker=marker(53,155,'#72d9ff');
+const deliveryMarkers=[marker(93,236,'#5bffab'),marker(334,140,'#5bffab'),marker(237,341,'#5bffab')];
 deliveryMarkers.forEach(m=>m.visible=false);
 const checkpoint=marker(0,-105,'#50edff');checkpoint.visible=false;
-const vehicleLoan=addHeroCar(11,-29,'#d8ae54','City Compact (Leihwagen)',0,false,false,true);
+const vehicleLoan=addHeroCar(63,184,'#d8ae54','City Compact (Leihwagen)',0,false,false,true);
 // Place the owned car inside the open dealership's *central* drivable exit lane,
 // facing negative Z towards the street. Existing saves own this car too.
-const personal=addHeroCar(157.5,35,'#c74237','Veloce GT',950,state.owned,true,false);
+const personal=addHeroCar(900,113,'#c74237','Veloce GT',950,state.owned,true,false);
 personal.group.visible=state.owned;
 const premiumCars=[
-  addHeroCar(136,7,'#3c566d','Porsche 911',1600,!!state.purchasedModels?.includes('Porsche 911'),true,false,'porsche'),
-  addHeroCar(179,7,'#f2b43f','Lamborghini Huracán',2300,!!state.purchasedModels?.includes('Lamborghini Huracán'),true,false,'lamborghini'),
-  addHeroCar(136,-24,'#64776b','CITY 4×4 Geländewagen',1250,!!state.purchasedModels?.includes('CITY 4×4 Geländewagen'),false,false,'suv')
+  addHeroCar(872,83,'#3c566d','Porsche 911',1600,!!state.purchasedModels?.includes('Porsche 911'),true,false,'porsche'),
+  addHeroCar(900,83,'#f2b43f','Lamborghini Huracán',2300,!!state.purchasedModels?.includes('Lamborghini Huracán'),true,false,'lamborghini'),
+  addHeroCar(927,83,'#64776b','CITY 4×4 Geländewagen',1250,!!state.purchasedModels?.includes('CITY 4×4 Geländewagen'),false,false,'suv')
 ];
 for(const car of premiumCars)car.group.visible=car.owned;
 const npcRace=createCar('#46bee6',true);scene.add(npcRace.group);npcRace.group.visible=false;
@@ -2151,6 +2196,7 @@ function rawMountainHeight(x,z){
   return h;
 }
 function mountainHeight(x,z){
+  if(swWorld&&x<2200)return swWorld.elevation(x,z);
   let height=rawMountainHeight(x,z);
   for(const hut of hiking.huts){
     const d=Math.hypot(x-hut.x,z-hut.z);
@@ -2347,6 +2393,7 @@ function updateAtlanticWaves(){
   }
 }
 function surfShopAction(){
+  if(!atlantic.seaMesh||swWorld)return false;
   if(player.car||rail.onboard||flight.onboard||busRide.bus)return false;
   if(!near(player,atlantic.shop,19))return false;
   const owned=state.inventory.includes('Surfbrett');
@@ -2363,6 +2410,7 @@ function surfShopAction(){
   return true;
 }
 function trySurfboard(){
+  if(swWorld||!atlantic.seaMesh)return false;
   if(atlantic.onboard)return false;
   if(!playing||player.car||busRide.bus||rail.onboard||flight.onboard||
     !state.inventory.includes('Surfbrett')||player.x< -600||player.x>1810||
@@ -2551,12 +2599,59 @@ function updateHikingFires(){
   }
 }
 
+// Real German map world: buildings, streets and terrain from Schutterwald GP.
+// The fictional CITY block grid and imaginary Atlantic/Schwarzwald peaks are
+// no longer created in the German world; France remains a separate game map.
+function buildSchutterwaldGermany(){
+  ground.visible=false;
+  swWorld=buildSchutterwaldWorld(THREE,scene,swMapData);
+  // Align each transport stop with the nearest real street node. The
+  // original coordinates in busStops are landmarks, not bus lane centers.
+  for(const stop of busStops){
+    const node=swWorld.nearestRoadNode(stop.x,stop.z);
+    const p=swMapData.points[node];stop.x=p[0];stop.z=p[1];
+  }
+  for(const def of shopDefs)if(def.id!=='service')createShop(def);
+  createEdeka();
+  createGasStation();
+  // France travel is a game portal outside Schutterwald's settlement,
+  // NOT a claim that the real village has an international airport.
+  const gate=airports[0].gate;
+  const h=swWorld.elevation(gate.x,gate.z);
+  // A short explicitly fictional access path connects this gameplay portal
+  // to the nearest actual Schutterwald GP street.
+  const node=swWorld.nearestRoadNode(gate.x,gate.z),road=swMapData.points[node];
+  const dx=gate.x-road[0],dz=gate.z-road[1],distance=Math.hypot(dx,dz);
+  const passage=box(scene,7,.16,distance+.5,'#9b9383',(gate.x+road[0])/2,
+    (h+swWorld.elevation(road[0],road[1]))/2+.12,(gate.z+road[1])/2);
+  passage.rotation.y=-Math.atan2(dx,dz);
+  box(scene,11,4,8,'#567b87',gate.x,h+2,gate.z);
+  frontSign('SPIEL-REISEPORTAL NACH FRANKREICH',gate.x,h+7,gate.z-5,35,'#f9f4dc','#2d6277');
+  createAirliner();
+  // Signs denote in-game points of interest while their positions match the
+  // imported Schutterwald GP coordinates.
+  const highlights=swMapData.landmarks.filter(row=>[
+    'Rathaus','St. Jakobus','Mörburgschule','EDEKA Oberle',
+    'Freiwillige Feuerwehr Schutterwald','Marienkirche',
+    'Mobilitätsstation Langhurst','FV Schutterwald · Vereinsheim',
+    'Kapelle Höfen','Gasthaus Pflug','Autohaus Stahl',
+    'Spielerhaus (nur im Spiel)'
+  ].includes(row[0]));
+  for(const [name,x,z] of highlights){
+    if(['EDEKA Oberle','Autohaus Stahl','Spielerhaus (nur im Spiel)'].includes(name))continue;
+    const h=swWorld.elevation(x,z);
+    frontSign(name,x,h+5,z-5,Math.min(29,9+name.length*.8),'#f9f1d4','#2e5966');
+  }
+  frontSign('SCHUTTERWALD · ORIGINAL GP-KARTE',50.6,8,148,34,'#fff6dc','#325a55');
+}
 function initialise(){
-  buildCity();createCityBuses();
+  buildSchutterwaldGermany();createCityBuses();
   if(flight.side===1)createFranceRegion();createNPCs();createTraffic();createBicycles();collectiblesCreate();createPoliceAndHeli();createRobberyEvent();addMotorbike();
   buildHouse();
-  avatar.group.position.set(player.x,0,player.z);
-  camera.position.set(player.x,8,player.z+15);
+  player.y=swWorld.elevation(player.x,player.z);
+  avatar.group.position.set(player.x,player.y,player.z);
+  for(const c of cars){if(c.x<2200)c.group.position.y=swWorld.elevation(c.x,c.z);}
+  camera.position.set(player.x,player.y+8,player.z+15);
   renderHUD();
 }
 function renderHUD(){
@@ -2570,7 +2665,7 @@ function renderHUD(){
   const bearing=(goal.x>player.x+20?'→ Osten':goal.x<player.x-20?'← Westen':goal.z<player.z?'↑ Norden':'↓ Süden');
   $('navigation').textContent=flight.onboard?'✈️ '+airports[1-flight.stop].country+' · im Flug':
     flight.side===1?'🇫🇷 RIVIÈRE · Landschaft: '+france.w+' × '+france.d+' m · Flughafen '+Math.round(distance)+' m '+bearing:
-    '🇩🇪 CITY · Flughafen '+Math.round(distance)+' m '+bearing;
+    '🇩🇪 SCHUTTERWALD GP · Kartengrundlage: 3D-Ortsmodell · Spielportal '+Math.round(distance)+' m '+bearing;
   document.body.classList.toggle('driving',!!player.car||atlantic.onboard);
   document.body.classList.toggle('surfing',atlantic.onboard);
   document.body.classList.toggle('wanted',crimeState.wanted>0);
@@ -2688,13 +2783,13 @@ function showInventory(){
     disabled:!state.inventory.includes('Smartphone'),run:openPhone
   });
   options.push({
-    label:state.inventory.includes('Surfbrett')?'🏄 Surfbrett benutzen':'🏄 Surfbrett · beim Atlantikstrand kaufen',
-    disabled:!state.inventory.includes('Surfbrett'),
+    label:swWorld?'🏄 Surfbrett (nur in der früheren Fantasie-Karte)':state.inventory.includes('Surfbrett')?'🏄 Surfbrett benutzen':'🏄 Surfbrett · beim Atlantikstrand kaufen',
+    disabled:!!swWorld||!state.inventory.includes('Surfbrett'),
     run:()=>{if(!trySurfboard())toast('🏄 Gehe zum Atlantikstrand, um zu surfen.',3);}
   });
   options.push({
-    label:state.inventory.includes('Feuerzeug')?'🔥 Feuerzeug – am Lagerfeuer benutzen':'🔥 Feuerzeug · im CITY MARKT kaufen',
-    disabled:!state.inventory.includes('Feuerzeug'),
+    label:swWorld?'🔥 Feuerzeug (nur in der früheren Fantasie-Karte)':state.inventory.includes('Feuerzeug')?'🔥 Feuerzeug – am Lagerfeuer benutzen':'🔥 Feuerzeug · im SPIELMARKT kaufen',
+    disabled:!!swWorld||!state.inventory.includes('Feuerzeug'),
     run:()=>{if(!campfireAction())toast('🔥 Gehe zu einer markierten Feuerstelle in den Schwarzwald-Bergen.',3);}
   });
   options.push({label:'Schließen',run:()=>{}});
@@ -2715,7 +2810,7 @@ function useItem(name){
 function spend(cost,success){if(state.cash<cost){toast('Nicht genug Spielgeld! Du brauchst '+cost+' €.');return;}state.cash-=cost;success();save();renderHUD();}
 function showShop(s){
   if(s.id==='markt'){
-    openModal('🛒 City Markt','Du bist im Laden. Wähle eine Ware. Alles kostet nur virtuelles Spielgeld.',[
+    openModal('🛒 Spielmarkt Schutterwald','Du bist im Laden. Wähle eine Ware. Alles kostet nur virtuelles Spielgeld.',[
       {label:'🥤 Getränk · 15 €',run:()=>spend(15,()=>{state.inventory.push('Getränk');toast('Getränk gekauft!')})},
       {label:'🎒 Rucksack · 80 €',run:()=>spend(80,()=>{state.inventory.push('Rucksack');toast('Rucksack im Inventar!')})},
       {label:state.inventory.includes('Feuerzeug')?'✅ Feuerzeug bereits im Rucksack':'🔥 Feuerzeug kaufen · 35 €',
@@ -2736,8 +2831,8 @@ function showShop(s){
         toast('🚗 '+car.name+' gekauft! Dein Wagen steht auf dem Kundenparkplatz vor dem Autohaus.',4);
       })
     }));
-    openModal('🏎️ Veloce Autohaus',
-      'Vier Autos: Veloce GT, Porsche 911, Lamborghini Huracán und ein großer 4×4-Geländewagen. Die neuen Autos stehen nach dem Kauf draußen; den Veloce fährst du durchs Tor.',
+    openModal('🏎️ Autohaus Stahl – Spielangebote',
+      'Dies sind fiktive City-Racer-Fahrzeugangebote und Spielpreise, keine echten Angebote des Autohauses Stahl. Gekaufte Wagen stehen auf dem Spielparkplatz. Der Veloce fährt durch das Tor.',
       [{label:state.owned?'✅ Veloce GT bereits gekauft':'🚘 Veloce GT kaufen · 950 €',
         disabled:state.owned,primary:true,run:()=>spend(950,()=>{
           state.owned=true;personal.owned=true;personal.group.visible=true;
@@ -2756,7 +2851,7 @@ function showShop(s){
     ]);
   }else if(s.id==='job'){startJob();}
 }
-const targets=[{x:-115,z:21},{x:125,z:21},{x:-9,z:125}];
+const targets=[{x:93,z:236},{x:334,z:140},{x:237,z:341}];
 function startJob(){
   if(state.job){toast('Liefere zuerst dein Paket aus!');return;}
   state.job=true;
@@ -2791,8 +2886,8 @@ function tryVehicle(){
     setCar(car);
   }else toast('Gehe zu einem Auto oder Motorrad! Goldener Leihwagen und rotes Motorrad sind kostenlos.');
 }
-const track=[{x:0,z:-105},{x:-105,z:-105},{x:-105,z:0},{x:0,z:0},{x:0,z:-30}];
-const start={x:0,z:-30};
+const track=[{x:93,z:236},{x:237,z:341},{x:334,z:140},{x:50.6,z:181.7},{x:53,z:155}];
+const start={x:53,z:155};
 const raceSegments=[];
 let raceTotal=0,prevPoint=start;
 for(const p of track){const len=Math.hypot(p.x-prevPoint.x,p.z-prevPoint.z);raceSegments.push({a:prevPoint,b:p,start:raceTotal,len});raceTotal+=len;prevPoint=p;}
@@ -2991,7 +3086,7 @@ function interact(){
   if(!player.car){
     const s=shops.find(s=>Math.abs(player.x-s.x)<s.w/2+6&&player.z>s.front-8&&player.z<s.z+s.d/2+7);
     if(s){showShop(s);return;}
-    if(near(player,{x:-27,z:21},13)){startJob();return;}
+    if(near(player,{x:-20,z:126},13)){startJob();return;}
     if(near(player,{x:home.x,z:home.z-18},8)){showHomeWelcome();return;}
   }else if(near(player,start,19)){startRace();return;}
   toast(player.car?'🏁 Fahre zum blauen Rennmarker oder steige aus!':'Betritt einen Laden oder folge dem gelben Jobmarker.');
@@ -2999,11 +3094,19 @@ function interact(){
 function wallCollision(x,z,radius=.65,isVehicle=false){
   // Enlarged vehicle bounds: cars MUST stay outside every building including shop doors.
   const surfing=atlantic.onboard&&!isVehicle&&x<2200;
-  if(x< -680+radius||x>4800-radius||z< -620+radius)return true;
-  if(x<2200){
+  if(swWorld&&x<2200){
+    const bounds=swMapData.bounds;
+    if(x<bounds[0]+radius||x>bounds[2]-radius||
+       z<bounds[1]+radius||z>bounds[3]-radius)return true;
+    if(swWorld.collides(x,z,radius))return true;
+  }else if(x<2200){
+    if(x< -680+radius||z< -620+radius)return true;
+  }
+  if(x>4800-radius)return true;
+  if(x<2200&&!swWorld){
     if(surfing){if(z>atlantic.seaMax-radius||x< -625||x>1870)return true;}
     else if(z>atlantic.shoreZ-radius)return true;
-  }else if(z>620-radius)return true;
+  }else if(x>=2200&&z>620-radius)return true;
   if(x>1920-radius&&x<2200+radius)return true;
   if(france.built&&x>=2200&&x<=4800&&riverCollision(x,z,radius))return true;
   if(isVehicle&&crossingCollision(x,z,radius))return true;
@@ -3089,7 +3192,7 @@ function updateCar(dt){
   for(let j=0;j<steps;j++){
     const nx=c.x+dx/steps,nz=c.z+dz/steps;
     if(wallCollision(nx,nz,c.bike?1.05:2.35,true)){hit=true;break;}
-    c.elevation=parkingGarageHeight(c,nx,nz);
+    c.elevation=swWorld&&nx<2200?swWorld.elevation(nx,nz):parkingGarageHeight(c,nx,nz);
     c.x=nx;c.z=nz;
   }
   if(hit){
@@ -3107,30 +3210,48 @@ function updateCar(dt){
 }
 function updateTraffic(dt){
   for(const t of traffic){
-    const isFrance=!!t.french;
-    const nearSignal=!isFrance&&trafficLights.some(s=>s.axis===t.axis&&
-      (t.axis==='z'?Math.abs(t.x-s.x)<8&&Math.abs(t.z-s.z)<18:Math.abs(t.z-s.z)<8&&Math.abs(t.x-s.x)<18));
-    const nearClosedGate=!isFrance&&rail.gateClosed&&t.axis==='x'&&Math.abs(t.z)<9&&
-      ((t.dir<0&&t.x>rail.x+14&&t.x<rail.x+34)||
-      (t.dir>0&&t.x<rail.x-14&&t.x>rail.x-34));
-    const shouldStop=(nearSignal&&!signalGreen(t.axis))||nearClosedGate||t.parked;
-    const move=shouldStop?0:t.speed*dt;
-    if(t.axis==='z')t.z+=move*t.dir;
-    else t.x+=move*t.dir;
-    if(isFrance){
-      if(t.x>4750)t.x=2350;if(t.x<2350)t.x=4750;
-      if(t.z>460)t.z=-460;if(t.z< -460)t.z=460;
+    if(t.gp){
+      let left=t.parked?0:t.speed*dt,guard=0;
+      while(left>0&&guard++<10){
+        const pt=swWorld.map.points[t.to],dx=pt[0]-t.x,dz=pt[1]-t.z,dist=Math.hypot(dx,dz);
+        if(dist>.05){
+          const moved=Math.min(left,dist);
+          t.x+=dx/dist*moved;t.z+=dz/dist*moved;
+          t.g.rotation.y=-Math.atan2(dx,-dz);
+          left-=moved;
+          if(moved<dist-.001)break;
+        }
+        const next=swWorld.nextTrafficRoad(t,t.to,t.from);
+        if(!next){left=0;break;}
+        t.from=t.to;t.to=next.next;
+      }
+      t.g.position.set(t.x,swWorld.elevation(t.x,t.z),t.z);
+      updateTrafficDriver(t,dt);
     }else{
-      if(t.x>364)t.x=-364;if(t.x< -364)t.x=364;
-      if(t.z>364)t.z=-364;if(t.z< -364)t.z=364;
+      const isFrance=!!t.french;
+      const nearSignal=!isFrance&&trafficLights.some(s=>s.axis===t.axis&&
+        (t.axis==='z'?Math.abs(t.x-s.x)<8&&Math.abs(t.z-s.z)<18:Math.abs(t.z-s.z)<8&&Math.abs(t.x-s.x)<18));
+      const nearClosedGate=!isFrance&&rail.gateClosed&&t.axis==='x'&&Math.abs(t.z)<9&&
+        ((t.dir<0&&t.x>rail.x+14&&t.x<rail.x+34)||
+        (t.dir>0&&t.x<rail.x-14&&t.x>rail.x-34));
+      const move=((nearSignal&&!signalGreen(t.axis))||nearClosedGate||t.parked)?0:t.speed*dt;
+      if(t.axis==='z')t.z+=move*t.dir;
+      else t.x+=move*t.dir;
+      if(isFrance){
+        if(t.x>4750)t.x=2350;if(t.x<2350)t.x=4750;
+        if(t.z>460)t.z=-460;if(t.z< -460)t.z=460;
+      }else{
+        if(t.x>364)t.x=-364;if(t.x< -364)t.x=364;
+        if(t.z>364)t.z=-364;if(t.z< -364)t.z=364;
+      }
+      t.g.position.set(t.x,0,t.z);
+      t.g.rotation.y=t.axis==='z'?(t.dir>0?Math.PI:0):(t.dir>0?-Math.PI/2:Math.PI/2);
+      updateTrafficDriver(t,dt);
     }
-    t.g.position.set(t.x,0,t.z);
-    t.g.rotation.y=t.axis==='z'?(t.dir>0?Math.PI:0):(t.dir>0?-Math.PI/2:Math.PI/2);
-    updateTrafficDriver(t,dt);
-    if(player.car&&near(t,player.car,3.9)&&Math.abs(player.car.speed)>2 && collisionCooldown<=0){
+    if(player.car&&Math.hypot(t.x-player.car.x,t.z-player.car.z)<3.9
+        &&Math.abs(player.car.speed)>2&&collisionCooldown<=0){
       player.car.health=Math.max(8,player.car.health-Math.min(20,Math.abs(player.car.speed)*.7));
-      player.car.speed=0;
-      collisionCooldown=.85;
+      player.car.speed=0;collisionCooldown=.85;
       toast('💥 Zusammenstoß mit dem Verkehr!',2);
     }
   }
@@ -3139,15 +3260,26 @@ function updateTraffic(dt){
 function updateNPCs(dt){
   for(const n of npcs){
     if(n.stunned>0)n.stunned=Math.max(0,n.stunned-dt);
-    n.t+=n.dir*n.speed*(n.stunned>0?2.5:1)*dt;
-    if(n.t>338){n.t=338;n.dir=-1;}
-    if(n.t< -338){n.t=-338;n.dir=1;}
-    n.g.position.set(n.axis==='z'?n.fixed:n.t,0,n.axis==='z'?n.t:n.fixed);
-    n.g.rotation.y=n.axis==='z'?(n.dir>0?Math.PI:0):(n.dir>0?-Math.PI/2:Math.PI/2);
+    if(n.gp){
+      const dx=n.b[0]-n.a[0],dz=n.b[1]-n.a[1],length=Math.max(1,Math.hypot(dx,dz));
+      n.progress+=n.dir*n.speed*(n.stunned>0?2.5:1)*dt/length;
+      if(n.progress>1){n.progress=1;n.dir=-1;}
+      if(n.progress<0){n.progress=0;n.dir=1;}
+      const x=n.a[0]+dx*n.progress,z=n.a[1]+dz*n.progress;
+      n.g.position.set(x,swWorld.elevation(x,z),z);
+      n.g.rotation.y=-Math.atan2(dx*n.dir,-dz*n.dir);
+    }else{
+      n.t+=n.dir*n.speed*(n.stunned>0?2.5:1)*dt;
+      if(n.t>338){n.t=338;n.dir=-1;}
+      if(n.t< -338){n.t=-338;n.dir=1;}
+      n.g.position.set(n.axis==='z'?n.fixed:n.t,0,n.axis==='z'?n.t:n.fixed);
+      n.g.rotation.y=n.axis==='z'?(n.dir>0?Math.PI:0):(n.dir>0?-Math.PI/2:Math.PI/2);
+    }
     n.legs[0].rotation.x=Math.sin(elapsed*9+n.phase)*.27;
     n.legs[1].rotation.x=-n.legs[0].rotation.x;
   }
 }
+
 function updateMission(dt){
   for(const [i,c] of collectibles.entries()){
     if(c.taken)continue;
@@ -3263,7 +3395,7 @@ function drawMap(){
   c.clearRect(0,0,W,W);c.save();c.beginPath();c.arc(88,88,86,0,Math.PI*2);c.clip();
   c.fillStyle=onFrance?'#91a879':'#789276';c.fillRect(0,0,W,W);
   c.translate(88,88);
-  if(!onFrance&&player.z>380){
+  if(!onFrance&&!swWorld&&player.z>380){
     c.fillStyle='#4b9eb6';
     c.fillRect(-88,(atlantic.shoreZ-player.z)*scale,176,176);
     c.fillStyle='#dec68e';
@@ -3278,21 +3410,41 @@ function drawMap(){
     for(const r of france.roadsZ)c.fillRect(-88,(r-player.z)*scale-3,176,6);
     c.fillStyle='#d6c5a2';
     for(const bridge of france.bridges)c.fillRect((riverX(bridge)-player.x)*scale-14,(bridge-player.z)*scale-3,28,6);
+  }else if(swWorld){
+    const paths=swWorld.nearbyRoads(player.x,player.z,370);
+    c.lineCap='round';
+    for(const road of paths){
+      c.strokeStyle=road.kind===0?'#384f57':'#7a806d';
+      c.lineWidth=Math.max(1.0,Math.min(5,road.width*scale));
+      c.beginPath();
+      c.moveTo((road.a[0]-player.x)*scale,(road.a[1]-player.z)*scale);
+      c.lineTo((road.b[0]-player.x)*scale,(road.b[1]-player.z)*scale);
+      c.stroke();
+    }
+    const lake=swMapData.lake;
+    if(lake?.length){
+      c.fillStyle='#398fb1';c.beginPath();
+      for(const [i,p] of lake.entries()){
+        const xx=(p[0]-player.x)*scale,zz=(p[1]-player.z)*scale;
+        if(!i)c.moveTo(xx,zz);else c.lineTo(xx,zz);
+      }
+      c.closePath();c.fill();
+    }
   }else for(const r of roads){
     c.fillStyle='#3b4c56';
     c.fillRect((r-player.x)*scale-3,-88,6,176);
     c.fillRect(-88,(r-player.z)*scale-3,176,6);
   }
   const dots=[
-    ...(onFrance?[]:[
-      {x:atlantic.shop.x,z:atlantic.shop.z,color:'#67dfff'},
-      ...hiking.huts.map(h=>({x:h.x,z:h.z,color:'#f8d999'}))
-    ]),
+    ...(onFrance?[]:swWorld?
+      swMapData.landmarks.map(l=>({x:l[1],z:l[2],color:'#dec68f'})):
+      [{x:atlantic.shop.x,z:atlantic.shop.z,color:'#67dfff'},
+       ...hiking.huts.map(h=>({x:h.x,z:h.z,color:'#f8d999'}))]),
     ...busStops.map(stop=>({x:stop.x,z:stop.z,color:'#f7da82'})),
     {x:home.x,z:home.z,color:'#a8ed9b'},
     {x:edeka.x,z:edeka.z,color:'#f9e55a'},
     ...garages.map(g=>({x:g.x,z:g.z,color:'#a9eaff'})),
-    {x:260,z:-510,color:'#e6e6eb'},
+    {x:93,z:236,color:'#e6e6eb'},
     ...rail.stations.map(st=>({x:rail.x+14,z:st.z,color:'#fce7a1'})),
     {x:rail.x,z:0,color:rail.gateClosed?'#fa4141':'#e8e4ad'},
     ...airports.map(a=>({x:a.gate.x,z:a.gate.z,color:'#9bdcfb'})),
@@ -3300,11 +3452,11 @@ function drawMap(){
     ...(onFrance&&france.carMarket?[{x:france.carMarket.x,z:france.carMarket.front,color:'#ffb77a'}]:[]),
     ...(onFrance&&france.activeJob?[{x:4100,z:150,color:'#64ff99'}]:[]),
     {x:station.x,z:station.z,color:'#36eea9'},
-    {x:-27,z:21,color:'#fce277'},
-    {x:0,z:-30,color:'#63dcff'},
-    {x:52.5,z:52.5,color:'#ef9e5d'},
-    {x:157.5,z:52.5,color:'#ee876d'},
-    {x:prison.x,z:prison.z,color:'#cdddf3'}
+    {x:-20,z:126,color:'#fce277'},
+    {x:53,z:155,color:'#63dcff'},
+    {x:225,z:251,color:'#ef9e5d'},
+    {x:900,z:128,color:'#ee876d'},
+    {x:93,z:236,color:'#cdddf3'}
   ];
   if(state.job)dots.push({...targets[state.jobTarget],color:'#57ff98'});
   if(race)dots.push({...race.points[race.index],color:'#44fcff'});
@@ -3319,7 +3471,7 @@ function hint(){
   if(atlantic.onboard){
     text='🏄 ATLANTIK: Joystick lenken · Gas/W paddeln · E/AKTION: am Strand absteigen';
   }
-  else if(!player.car&&!busRide.bus&&!rail.onboard&&!flight.onboard&&near(player,atlantic.shop,22)){
+  else if(atlantic.seaMesh&&!player.car&&!busRide.bus&&!rail.onboard&&!flight.onboard&&near(player,atlantic.shop,22)){
     text='🏄 E / AKTION: Atlantik Surf Shop · Surfbrett kaufen & surfen';
   }
   else if(!player.car&&hiking.fires.some(f=>near(player,f,7))){
@@ -3328,7 +3480,7 @@ function hint(){
   else if(!player.car&&hiking.huts.some(h=>near(player,h,14))){
     text='🛖 E / AKTION: Schwarzwald-Hütte betreten & schlafen';
   }
-  else if(!player.car&&player.z< -352&&player.z> -620&&player.x>-270&&player.x<780){
+  else if(!swWorld&&!player.car&&player.z< -352&&player.z> -620&&player.x>-270&&player.x<780){
     text='🥾 Schwarzwald-Wanderweg: Berge hinaufwandern und Hütten besuchen';
   }
   else if(busRide.bus){text='🚌 Im Bus: E / AKTION an der Haltestelle aussteigen · V / 👁 Kamera';}
@@ -3382,7 +3534,7 @@ function hint(){
     if(s)text='🚪 Durch die offene Tür gehen · E / Aktion: '+s.name;
     else if(near(player,prison,54))text='🚔 Stadtgefängnis: Hier werden festgenommene Räuber untergebracht';
     else if(collectibles.some(c=>!c.taken&&near(player,c,5.5)))text='🪙 E / AKTION: Gegenstand einsammeln';
-    else if(near(player,{x:-27,z:21},14))text='📦 E / Aktion: Lieferjob annehmen';
+    else if(near(player,{x:-20,z:126},14))text='📦 E / Aktion: Lieferjob annehmen';
     else if(c&&near(player,c,7))text=(c.bike?'🏍️ F / MOTORRAD: ':'🚗 F / AUTO: ')+(c.loaner?(c.bike?'Motorrad fahren':'Leihwagen fahren'):'Einsteigen');
     else if(near(player,{x:-157,z:-157},25)&&!state.built)text='🏠 E / Aktion: Haus bauen';
   }
@@ -3394,7 +3546,7 @@ function updateDay(dt){
   ambient.intensity=1.25+daylight*.85;
   sun.intensity=1.3+daylight*.85;
   const french=player.x>=2200||(flight.onboard&&flight.stop===0&&flight.progress>.68);
-  const oceanNear=atlantic.onboard||player.z>420&&player.x<2200;
+  const oceanNear=!swWorld&&(atlantic.onboard||player.z>420&&player.x<2200);
   const sky=new THREE.Color(oceanNear?'#9ed0e6':french?'#b4cad4':'#8aafc8').lerp(new THREE.Color(oceanNear?'#ebd3b9':french?'#e0d4ca':'#cbd5d7'),Math.max(0,1-daylight)*.55);
   scene.fog.near=oceanNear?380:(french?245:200);
   scene.fog.far=oceanNear?1120:(french?800:570);
@@ -3480,9 +3632,11 @@ function setupControls(){
   }
   $('closeModal').addEventListener('click',closeModal);
   $('modal').addEventListener('click',e=>{if(e.target===$('modal'))closeModal();});
-  $('help').addEventListener('click',()=>openModal('🎮 Steuerung & Ziele','iPad: linker Joystick bewegt den Menschen bzw. lenkt das Auto. Gas und Bremse im Auto rechts. Wische rechts über die Stadt, um dich umzusehen. PC: WASD, E Aktion, F Ein-/Aussteigen, V Perspektive, Leertaste springen, Shift sprinten, R Rennen am blauen Marker. Der goldene Wagen ist kostenlos geliehen. Jobs bringen 350 €, Rennen bis 650 €. Der rote Sportwagen kostet 950 €. NEU: Flughafen im Osten (der Wegweiser zeigt die Entfernung). Flugticket am Terminal für 100 € kaufen, beim stehenden Flugzeug mit AKTION einsteigen und nach Frankreich fliegen. Rückflüge brauchen ebenfalls ein Ticket. Der Bahnübergang liegt westlich der City: Bei herannahendem Zug schließen Schranken automatisch – davor halten! NEU: Dein eigenes Wohnhaus liegt im Südwesten (Küche mit Toast, WC und Bett). Das rote Motorrad steht neben dem Haus, kostenlos fahren mit F. G = Schlagen, H = Spielfiguren berauben bzw. Einbruch an einer fremden Tür, E = Wertsachen mitnehmen. Alles nur im Spiel ohne Blut; die Polizei fahndet bei Straftaten. 📱 NEU 1.5: Im CITY MARKT Smartphone für 270 € kaufen, dann oben auf 🎒 INVENTAR und auf Smartphone aus der Tasche holen tippen. Vor deinem Gesicht erscheint das bedienbare Handy mit Blockwelt-Bauspiel, Snake, Stadtplan, Nachrichten und dem Telefon. Unter 110/112 werden ausschließlich fiktive Spielfiguren in City Racer gerufen, niemals echte Notrufstellen. Handy mit ✕ wegstecken. Berge mit Aussichtspunkt liegen nördlich der Stadt. NEU VERSION 1.9: In Deutschland fahren weiterhin die beiden Stadtbusse. Sie halten jetzt auch am Atlantikstrand und beim Schwarzwald-Wanderweg (acht Haltestellen). Im EDEKA gekaufte Lebensmittel findest du im Inventar und kannst sie jederzeit essen/trinken: Sie schenken 45 Sekunden extra Energie. In den Schwarzwald-Bergen gibt es richtige begehbare Höhen, Wanderwege, vier offene Hütten mit Betten und vier markierte Lagerfeuerstellen. Kaufe im CITY MARKT ein Feuerzeug für 35 Euro Spielgeld und zünde ein Lagerfeuer per E/AKTION an, wenn du in der Nähe stehst. Die Feuerzeuge bleiben im Inventar. Am südlichen Stadtrand liegt eine große fiktive Atlantikküste mit Strand und bewegten Wellen und Schaumkämmen. Beim ATLANTIK SURF SHOP kannst du ein Surfbrett für 210 Euro Spielgeld kaufen. Benutze es im Inventar am Strand oder steige direkt beim Surfshop auf. Steuere das Surfbrett mit dem Joystick, paddeln mit Gas/W, lenken links/rechts und am Ufer mit E/AKTION wieder absteigen. Die Wellen bringen beim Ritt Richtung Strand Schwung. NEU VERSION 1.8: CITY hat zwölf weitere Gebäude und rundere Menschen und Laternen. Das große Schild BAHNÜBERGANG ist weg; Schranken und Warnlampen bleiben. Zwei Stadtbusse fahren durch sechs Haltestellen. Busse halten: Am H-Zeichen mit E/AKTION kostenlos einsteigen und am Halt mit E/AKTION aussteigen. Im Zug kannst du nach Aufstehen mit WASD oder dem iPad-Joystick durch den Mittelgang aller drei Wagen laufen. In Deutschland steigen einige Fahrer aus ihren Autos aus, gehen auf den Gehweg und steigen wieder ein. Fußgängerampeln zeigen Rot und Grün: Überquere die Straße bei Grün; die NPCs warten bei Rot. In Frankreich fahren sechzehn Autos mit verschiedenen Karosserien; bei AUTOS RIVIÈRE kannst du Renault 5, Peugeot 3008 und Citroën C3 mit Spielgeld kaufen. NEU VERSION 1.4: Fünf Regionalflugzeuge sind zu sehen, vier davon fliegen KI-Landeanflüge. REGIONAL AIR fliegt jetzt häufiger und schneller; das Terminal zeigt die ungefähre Wartezeit. Im Regionalzug kannst du die Ich-Perspektive nutzen, durch die Fenster schauen und den Schaffner sehen. Drücke im Zug E bzw. AKTION zum Aufstehen oder für einen Sitzplatz. Während du im Mittelgang stehst, kannst du mit Joystick/WASD wirklich durch alle drei Wagen laufen. V bzw. der Kamera-Knopf wechselt zur Außenansicht. Zwei Stadtbuslinien fahren über sechs Haltestellen. Busse halten etwa 8 Sekunden; stehe an der Haltestelle, drücke E/AKTION zum kostenlosen Einsteigen, fahre mit und steige an einem Halt per E/AKTION wieder aus. Die Regionalzüge haben jetzt echte Sitzreihen. NEU VERSION 1.3: Nach dem Flug landest du in einer eigenen französischen Landschaft, die mit 2.600 × 1.250 Metern genauso groß ist wie die CITY-Region. Entdecke das Flusstal mit Brücken, Weinberge, Lavendelfelder, drei französische Dörfer, einen Markt, ein Château, Wälder und Hügel. Am französischen Flughafen steht ein kostenloser Mietwagen. Beim grünen Paket-Symbol am Flughafen gibt es einen französischen Lieferjob mit 200 € Belohnung. Für Rückflug nach Deutschland brauchst du am französischen Automaten erneut ein Flugticket für 100 €. Beide Länder werden im Spielstand gemerkt.',[{label:'Alles klar!',primary:true,run:()=>{}}]));
+  $('help').addEventListener('click',()=>openModal('🎮 Schutterwald GP 3D – Bedienung',
+    'NEU VERSION 2.0: In Deutschland spielst du jetzt in Schutterwald – mit den Original-Straßenachsen, vereinfachten Gebäudegrundrissen, Baggersee und Geländehöhen aus Schutterwald GP 0.2.67. Rathaus, St. Jakobus, EDEKA Oberle, Autohaus Stahl, die Ortsteile Langhurst und Höfen stehen an den Schutterwald-GP-Koordinaten. Hausfassaden und Dächer sind vereinfacht, keine exakte Vermessung. Die alte Fantasie-CITY mit Atlantik, Bergen, Parkhäusern und fiktiver Bahnlinie wurde in diesem Kartenmodus nicht aufgebaut. Frankreich bleibt eine eigene Fantasiewelt, erreichbar über das ausdrücklich als Spiel-Reiseportal markierte Terminal am Ostrand. iPad: Joystick bewegen/lenken, AKTION am Laden, Bus oder Reiseportal, AUTO zum Fahren; Kamera zum Umsehen. Computer: WASD, E Aktion, F Fahrzeug, V Kamera, I Inventar. Beide Schutterwald-Buslinien fahren auf den originalen Straßen; Ein- und Aussteigen mit E/AKTION am Halt. Im EDEKA kannst du Waren aus Regalen in den Einkaufswagen legen und an der Kasse zahlen; Gekauftes liegt später im Inventar. Autohaus Stahl hat die breite Ausfahrt. Alle Käufe sind Spielgeld. Smartphone im Spiel ist privat und wählt niemals echte Notrufe. Die vorherige Fantasie-Karte bleibt als älterer Spielstand im GitHub-Verlauf erhalten.',
+    [{label:'Alles klar!',primary:true,run:()=>{}}]));
   $('fullscreen').addEventListener('click',()=>{const e=document.documentElement;if(document.fullscreenElement)document.exitFullscreen();else if(e.requestFullscreen)e.requestFullscreen().catch(()=>toast('Vollbild nicht verfügbar'));});
-  $('start').addEventListener('click',()=>{$('veil').style.display='none';playing=true;lastFrame=performance.now();toast('Willkommen in City Racer! Folge dem gelben Marker.',4);});
+  $('start').addEventListener('click',()=>{$('veil').style.display='none';playing=true;lastFrame=performance.now();toast('Willkommen in Schutterwald 3D! Die Straßen stammen aus Schutterwald GP.',4);});
   const area=$('stick');let pointer=null;
   area.addEventListener('pointerdown',e=>{e.preventDefault();pointer=e.pointerId;area.setPointerCapture(pointer);moveStick(e);});
   area.addEventListener('pointermove',e=>{if(e.pointerId===pointer)moveStick(e);});
@@ -3515,6 +3669,6 @@ function changeCamera(){
   toast(firstPerson?'Ich-Perspektive':'Außenkamera',1.2);
 }
 initialise();setupControls();initPhone();
-loadMessage.textContent='✅ Stadt geladen. Viel Spaß!';
+loadMessage.textContent='✅ Schutterwald-GP-Ortsmodell in 3D geladen. Viel Spaß!';
 $('start').disabled=false;
 requestAnimationFrame(tick);
