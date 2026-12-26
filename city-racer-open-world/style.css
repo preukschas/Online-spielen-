@@ -10,3 +10,10 @@
 @media(max-width:680px){#stats #wanted{font-size:10px;padding:5px}#btnHit,#btnRob{font-size:20px}}
 
 body.wanted #stats #wanted{color:#ffb3a9;border-color:#d46c60;background:#562a2fcc}
+
+/* City Racer 1.9: surf mode uses existing iPad joystick and throttle controls. */
+body.surfing #btnGas{background:#167c96!important;border-color:#99edfc!important}
+body.surfing #btnBrake{background:#406d85!important;border-color:#aed6de!important}
+body.surfing #btnCar{background:#357f76!important;border-color:#b9e8d5!important}
+body.surfing #btnUse{background:#f3c066!important;color:#16344a}
+body.surfing #navigation{border-color:#95deef;max-width:400px}
