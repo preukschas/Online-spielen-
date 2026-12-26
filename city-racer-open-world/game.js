@@ -99,10 +99,21 @@ const busStops=[
   {x:315,z:105,name:'EDEKA'},
   {x:735,z:105,name:'FLUGHAFEN-OST'},
   {x:735,z:315,name:'NEUSTADT'},
+  {x:735,z:469,name:'ATLANTIKSTRAND'},
   {x:315,z:315,name:'PARKHAUS'},
-  {x:0,z:315,name:'STADTPARK'}
+  {x:0,z:315,name:'STADTPARK'},
+  {x:0,z:-315,name:'SCHWARZWALDWEG'}
 ];
 const cityBuses=[],busRide={bus:null,seat:0};
+const mountainPeaks=[
+ {x:-80,z:-510,r:105,h:78},{x:80,z:-536,r:112,h:102},
+ {x:260,z:-521,r:118,h:137},{x:455,z:-544,r:112,h:119},
+ {x:595,z:-518,r:107,h:92}
+];
+const hiking={huts:[],trails:[],fires:[],terrain:null};
+const atlantic={shoreZ:535,seaMin:540,seaMax:1210,seaMesh:null,
+ foam:[],board:null,onboard:false,speed:0,heading:Math.PI,x:735,z:554,
+ waveTime:0,shop:{x:755,z:487},markers:[]};
 const crimeState={wanted:0,seconds:0,punchWait:0,attackTime:0,arrestTime:0};
 const rail={x:-351,stations:[{name:'Hauptbahnhof CITY',z:-190},{name:'Walddorf',z:248}],train:null,onboard:false,tickets:0,phase:0,dir:1,stop:0,locked:false,gates:[],gateClosed:false};
 const airports=[
@@ -1378,7 +1389,7 @@ function busAction(){
   }
   options.push({label:'Schließen',run:()=>{}});
   openModal('🚏 Haltestelle '+stop.name,
-    'Linie 1 und 2 verbinden das Stadtzentrum, EDEKA, Flughafen-Ost, Neustadt, Parkhaus und Stadtpark. Halte an der Haltestelle Ausschau nach den fahrenden Bussen.',options);
+    'Linie 1 und 2 fahren in Deutschland über Stadtzentrum, EDEKA, Flughafen, Neustadt, Parkhaus, Stadtpark, Atlantikstrand und Schwarzwald-Wanderweg. Halte Ausschau nach den fahrenden Bussen.',options);
   return true;
 }
 function updateCityBuses(dt){
@@ -1632,6 +1643,7 @@ function buildCity() {
   createLevelCrossing();
   createAirports();
   createMountains();
+  createAtlanticCoast();
   createAirliner();
   createTrafficLights();
   // A riverside park, additional skyline and city border
@@ -2129,33 +2141,414 @@ function createTargetHome(x,z){
   burglarHomes.push({id,x,z:front,centerZ,open:looted,looted,door,lock,roof,loot});
   if(looted){door.visible=false;loot.visible=false;const idx=solids.indexOf(lock);if(idx>=0)solids.splice(idx,1);}
 }
-function createMountains(){
-  const peaks=[
-    {x:-80,z:-510,r:98,h:80},{x:80,z:-536,r:105,h:105},
-    {x:260,z:-521,r:108,h:142},{x:455,z:-544,r:94,h:121},
-    {x:595,z:-518,r:100,h:91}
-  ];
-  for(const [i,m] of peaks.entries()){
-    const stone=new THREE.Mesh(new THREE.ConeGeometry(m.r,m.h,9,4),material(i%2?'#637878':'#71817b'));
-    stone.position.set(m.x,m.h/2,m.z);scene.add(stone);
-    const cap=new THREE.Mesh(new THREE.ConeGeometry(m.r*.29,m.h*.29,9),material('#e5ebea'));
-    cap.position.set(m.x,m.h*.855,m.z);scene.add(cap);
-    mountainBases.push({x:m.x,z:m.z,r:m.r*.64});
-    for(let n=0;n<5;n++){
-      const angle=(n/5)*Math.PI*2;
-      const tx=m.x+Math.cos(angle)*m.r*.91,tz=m.z+Math.sin(angle)*m.r*.91;
-      if(tz> -405)continue;
-      tree(tx,tz,.8+rng()*.55);
+function rawMountainHeight(x,z){
+  let h=0;
+  for(const p of mountainPeaks){
+    const dist=Math.hypot(x-p.x,z-p.z)/(p.r*1.65);
+    const shape=Math.max(0,1-dist);
+    h=Math.max(h,p.h*Math.pow(shape,1.58));
+  }
+  return h;
+}
+function mountainHeight(x,z){
+  let height=rawMountainHeight(x,z);
+  for(const hut of hiking.huts){
+    const d=Math.hypot(x-hut.x,z-hut.z);
+    if(d<19){
+      const blend=THREE.MathUtils.smoothstep(d,9,19);
+      height=hut.base*(1-blend)+height*blend;
     }
   }
-  // Scenic access road and viewpoint before the mountain wall.
-  box(scene,13,.16,120,'#69746e',0,.1,-385);
-  box(scene,46,.16,27,'#7f8a84',0,.16,-442);
-  sign('BERGE & PANORAMA',0,7,-456,31,'#faf6d2','#325648');
-  box(scene,12,5,10,'#8b7058',-38,2.5,-450);
-  box(scene,14,1,12,'#655248',-38,5.5,-450);
-  solids.push({x:-38,z:-450,w:12,d:10});
+  return height;
 }
+function createBlackForestHut(hut){
+  const {x,z,base:ground,id}=hut;
+  const wallColor=id%2?'#9a805e':'#8a745e',trim='#5b4639';
+  box(scene,17,.24,16,'#a39888',x,ground+.13,z);
+  // Four real walls with an open door (south side).
+  box(scene,1,6.6,16,wallColor,x-8,ground+3.3,z);
+  box(scene,1,6.6,16,wallColor,x+8,ground+3.3,z);
+  box(scene,17,6.6,1,wallColor,x,ground+3.3,z+7.6);
+  for(const side of [-1,1])box(scene,5.6,6.6,1,wallColor,x+side*5.7,ground+3.3,z-7.6);
+  solids.push({x:x-8,z,w:1,d:16},{x:x+8,z,w:1,d:16},
+    {x,z:z+7.6,w:17,d:1},
+    {x:x-5.7,z:z-7.6,w:5.6,d:1},{x:x+5.7,z:z-7.6,w:5.6,d:1});
+  box(scene,6,3,.18,'#8dc1bf',x-3,ground+3.5,z+8.13);
+  box(scene,4.0,4,.2,'#9ccbc5',x+8.17,ground+3.7,z+1);
+  // Sloped roof panels, hidden when player is actually in the hut.
+  const roof=new THREE.Group();scene.add(roof);
+  const a=box(roof,10,.70,18,'#5a5348',x-4,ground+8.0,z);
+  const b=box(roof,10,.70,18,'#5a5348',x+4,ground+8.0,z);
+  a.rotation.z=-.42;b.rotation.z=.42;
+  hut.roof=roof;
+  // Real bed and blanket, stool and wooden table inside the hut.
+  box(scene,5.4,.75,7.0,'#805d42',x+4.3,ground+.49,z+2);
+  box(scene,5,.44,6.4,'#aebcb1',x+4.3,ground+1.05,z+2);
+  box(scene,4,.34,1.6,'#efeee5',x+4.3,ground+1.4,z-0.1);
+  box(scene,4.1,.30,4.1,'#886748',x-3.1,ground+2.25,z+2);
+  for(const side of [-1,1])box(scene,.35,1.85,.35,'#684a38',x-3.1+side*1.6,ground+1,z+2);
+  box(scene,2.0,.62,2.0,'#8a6847',x-3,ground+.35,z-2.1);
+  frontSign('SCHWARZWALD HÜTTE '+id,x,ground+9.4,z-8.6,22,'#fff2dc','#42634a');
+  hut.bed={x:x+4.3,z:z+2};
+  const fire={x:x+21,z:z-3,lit:false,id};
+  fire.y=mountainHeight(fire.x,fire.z);
+  for(let n=0;n<10;n++){
+    const a=2*Math.PI*n/10;
+    const px=fire.x+Math.cos(a)*2.1,pz=fire.z+Math.sin(a)*2.1;
+    const stone=sphere(scene,.53,'#77746b',px,fire.y+.37,pz);
+    stone.scale.set(1,.58,.75);
+  }
+  for(const angle of [0,Math.PI/2]){
+    const log=cyl(scene,.43,4.4,'#7a5137',fire.x,fire.y+.42,fire.z);
+    log.rotation.z=Math.PI/2;log.rotation.y=angle;
+  }
+  const flame=sphere(scene,1.03,'#ffb25d',fire.x,fire.y+1.75,fire.z);
+  flame.scale.set(.72,1.6,.72);flame.visible=false;
+  fire.flame=flame;
+  hiking.fires.push(fire);
+  frontSign('🔥 FEUERSTELLE',fire.x,fire.y+5.5,fire.z-4,12,'#fff2ce','#526b52');
+}
+function createHikingTrail(points,width=3.0){
+  for(let j=0;j<points.length-1;j++){
+    const aa=points[j],bb=points[j+1];
+    const distance=Math.hypot(bb[0]-aa[0],bb[1]-aa[1]);
+    const n=Math.max(2,Math.ceil(distance/5));
+    for(let i=0;i<n;i++){
+      const t0=i/n,t1=(i+1)/n;
+      const x0=aa[0]+(bb[0]-aa[0])*t0,z0=aa[1]+(bb[1]-aa[1])*t0;
+      const x1=aa[0]+(bb[0]-aa[0])*t1,z1=aa[1]+(bb[1]-aa[1])*t1;
+      const h0=mountainHeight(x0,z0),h1=mountainHeight(x1,z1);
+      const len=Math.hypot(x1-x0,z1-z0);
+      const segment=box(scene,width,.19,len+.32,'#b1a184',(x0+x1)/2,(h0+h1)/2+.12,(z0+z1)/2);
+      segment.rotation.y=-Math.atan2(x1-x0,z1-z0);
+      segment.rotation.x=-Math.atan2(h1-h0,len);
+    }
+  }
+}
+// An Atlantic-inspired, fully fictional sea and rolling surf at CITY's
+// southern border. Only virtual surfboards and in-game currency are involved.
+function atlanticWaveHeight(x,z,t=elapsed){
+  const depth=THREE.MathUtils.clamp((z-520)/56,0,1);
+  const primary=Math.sin(z*.077-t*2.8+x*.006)*1.26;
+  const secondary=Math.sin(z*.127-t*3.7-x*.018)*.55;
+  const swell=Math.sin(z*.035-t*1.3+x*.027)*.35;
+  return .34+depth*(primary+secondary+swell);
+}
+function makeSurfBoard(color='#e2bf6e'){
+  const group=new THREE.Group();
+  const deck=new THREE.Mesh(new THREE.SphereGeometry(1,18,14),
+    new THREE.MeshStandardMaterial({color,roughness:.36,metalness:.08}));
+  deck.scale.set(.73,.17,2.65);
+  deck.position.y=.23;group.add(deck);
+  const stripe=box(group,.23,.04,3.8,'#f3e5cc',0,.405,.16);
+  stripe.rotation.y=0;
+  box(group,.09,.38,.42,'#2d6376',0,-.06,1.8);
+  const tip=sphere(group,.44,'#e9dfc3',0,.28,-2.14);
+  tip.scale.set(1,.27,1.55);
+  group.userData.surfBoard=true;
+  return group;
+}
+function createAtlanticCoast(){
+  // Sandy beach from z≈447 to the waterline at z≈535.
+  box(scene,2540,.16,89,'#dfc99a',620,.12,490);
+  for(const z of [453,469,482,499]){
+    box(scene,1300,.035,.28,'#ebdfbf',430,.21,z);
+  }
+  // From the extended eastern city grid a genuine driveable path runs
+  // all the way to a surfshop and public beach parking area.
+  box(scene,17,.14,90,'#6b7b76',735,.22,453);
+  box(scene,114,.15,34,'#7e877e',714,.22,462);
+  for(const xx of [680,704,728,752,776]){
+    box(scene,12,.06,.24,'#f3ecd5',xx,.33,460);
+  }
+  for(const x of [560,600,820,860]){
+    for(const z of [476,508]){
+      cyl(scene,.35,1.6,'#a49e8c',x,.8,z);
+      const dune=sphere(scene,4.0,'#c7bd87',x,.45,z);
+      dune.scale.set(1,.19,1.3);
+      for(const dx of [-2,1.5]){
+        cyl(scene,.10,2.2,'#63865a',x+dx,1.3,z+1);
+      }
+    }
+  }
+  // Clear beach shop with boards on a display rack.
+  const shop=atlantic.shop;
+  box(scene,18,5.1,10,'#b5a68e',shop.x,2.57,shop.z);
+  box(scene,20,.62,12,'#517b85',shop.x,5.44,shop.z);
+  box(scene,4,4,.21,'#d0e7dc',shop.x,2.1,shop.z-5.3);
+  frontSign('ATLANTIK SURF SHOP',shop.x,7.3,shop.z-6.2,29,'#fff2d6','#225c70');
+  frontSign('🏄 SURFBRETTER',shop.x,4.9,shop.z-6.3,23,'#fdf7df','#4c7480');
+  for(const [i,x] of [shop.x-10,shop.x+9,shop.x+14].entries()){
+    const display=makeSurfBoard(['#f5bb68','#86c7cb','#d88f91'][i]);
+    display.scale.set(.64,.64,.64);
+    display.rotation.x=.25;
+    display.position.set(x,1.65,shop.z-8);scene.add(display);
+  }
+  // Shore foam and a real deforming polygon surface instead of flat blue boxes.
+  const geometry=new THREE.PlaneGeometry(2590,734,60,28);
+  const positions=geometry.attributes.position;
+  const colors=new Float32Array(positions.count*3);
+  geometry.setAttribute('color',new THREE.BufferAttribute(colors,3));
+  geometry.rotateX(-Math.PI/2);
+  const water=new THREE.Mesh(geometry,new THREE.MeshStandardMaterial({
+    vertexColors:true,roughness:.38,metalness:.13,
+    side:THREE.DoubleSide,transparent:true,opacity:.97
+  }));
+  water.position.set(620,.04,879);scene.add(water);
+  atlantic.seaMesh=water;
+  // Linear white-foam crests animate independently of the blue swells.
+  for(let i=0;i<8;i++){
+    const bg=new THREE.BufferGeometry();
+    bg.setAttribute('position',new THREE.BufferAttribute(new Float32Array(76*3),3));
+    const foam=new THREE.Line(bg,new THREE.LineBasicMaterial({
+      color:'#e4ffff',transparent:true,opacity:.69
+    }));
+    scene.add(foam);atlantic.foam.push({line:foam,index:i});
+  }
+  const board=makeSurfBoard('#f2bb5b');
+  board.position.set(atlantic.x,.5,atlantic.z);scene.add(board);
+  board.visible=state.inventory.includes('Surfbrett');
+  atlantic.board=board;
+  const surfMarker=marker(shop.x,shop.z-11,'#8fe6fb');
+  atlantic.markers.push(surfMarker);
+  frontSign('ATLANTIKSTRAND · WELLLENREITEN',735,9,465,43,'#fff4d5','#326e82');
+  frontSign('SURFEN · WASSER · STRAND',735,5.5,462,33,'#f9edce','#4b7f90');
+  updateAtlanticWaves();
+}
+function updateAtlanticWaves(){
+  if(!atlantic.seaMesh)return;
+  const geometry=atlantic.seaMesh.geometry,p=geometry.attributes.position,c=geometry.attributes.color;
+  const t=elapsed;
+  // World axes after geometry.rotateX(-PI/2): Y is vertical, Z points into ocean.
+  for(let i=0;i<p.count;i++){
+    const x=atlantic.seaMesh.position.x+p.getX(i);
+    const z=atlantic.seaMesh.position.z+p.getZ(i);
+    const h=atlanticWaveHeight(x,z,t);
+    p.setY(i,h);
+    const crest=Math.sin(z*.077-t*2.8+x*.006);
+    const foam=crest>.68?Math.pow((crest-.68)/.32,2):0;
+    c.setXYZ(i,
+      .16+foam*.47+Math.max(0,h)*.029,
+      .40+foam*.46+Math.max(0,h)*.02,
+      .54+foam*.35);
+  }
+  p.needsUpdate=true;c.needsUpdate=true;
+  if(Math.floor(t*5)%4===0)geometry.computeVertexNormals();
+  for(const f of atlantic.foam){
+    const attr=f.line.geometry.attributes.position;
+    for(let i=0;i<attr.count;i++){
+      const x=-650+i/75*2550,z=563+f.index*72+
+        Math.sin(x*.015+t*.55+f.index)*5;
+      const h=atlanticWaveHeight(x,z,t);
+      attr.setXYZ(i,x,h+.58,z);
+    }
+    attr.needsUpdate=true;
+  }
+}
+function surfShopAction(){
+  if(player.car||rail.onboard||flight.onboard||busRide.bus)return false;
+  if(!near(player,atlantic.shop,19))return false;
+  const owned=state.inventory.includes('Surfbrett');
+  openModal('🏄 ATLANTIK SURF SHOP',
+    'Hier am Atlantikstrand findest du echte animierte Wellen. Kaufe ein Surfbrett mit virtuellem Spielgeld und steuere es anschließend selbst.',
+    [{label:owned?'✅ Dein Surfbrett gehört dir':'🏄 Surfbrett kaufen · 210 €',
+      disabled:owned,primary:!owned,run:()=>spend(210,()=>{
+        state.inventory.push('Surfbrett');atlantic.board.visible=true;
+        toast('🏄 Surfbrett gekauft! Am Strand kannst du es benutzen.',4);
+      })},
+     {label:'🌊 Aufs Surfbrett steigen und lospaddeln',disabled:!owned,
+      primary:owned,run:()=>trySurfboard()},
+     {label:'Schließen',run:()=>{}}]);
+  return true;
+}
+function trySurfboard(){
+  if(atlantic.onboard)return false;
+  if(!playing||player.car||busRide.bus||rail.onboard||flight.onboard||
+    !state.inventory.includes('Surfbrett')||player.x< -600||player.x>1810||
+    player.z<425||player.z>atlantic.seaMin)return false;
+  atlantic.onboard=true;atlantic.speed=0;
+  atlantic.x=THREE.MathUtils.clamp(player.x,-590,1800);
+  atlantic.z=567;atlantic.heading=Math.PI;
+  player.x=atlantic.x;player.z=atlantic.z;
+  player.heading=atlantic.heading;player.vertical=0;
+  player.cameraYaw=atlantic.heading;player.y=atlanticWaveHeight(player.x,player.z)+.68;
+  atlantic.board.visible=true;
+  const climb=$('btnCar').querySelector('small');
+  if(climb)climb.textContent='STRAND';
+  const paddle=$('btnGas').querySelector('small');
+  if(paddle)paddle.textContent='PADDELN';
+  document.body.classList.add('surfing');
+  renderHUD();
+  toast('🏄 Auf dem Atlantik! Gas/paddeln, lenken mit Joystick. Dreh um und reite die Wellen Richtung Strand!',5);
+  return true;
+}
+function stopSurf(){
+  if(!atlantic.onboard)return false;
+  if(atlantic.z>570){
+    toast('🏄 Fahre erst zurück zum Strand (nahe z=555), dann kannst du absteigen.',3);
+    return false;
+  }
+  atlantic.onboard=false;atlantic.speed=0;
+  player.x=THREE.MathUtils.clamp(atlantic.x,-590,1800);
+  player.z=529;player.y=0;player.vertical=0;
+  avatar.group.position.set(player.x,0,player.z);
+  atlantic.board.position.set(player.x,atlanticWaveHeight(player.x,555),555);
+  document.body.classList.remove('surfing');
+  const carLabel=$('btnCar').querySelector('small');
+  if(carLabel)carLabel.textContent='AUTO';
+  const gasLabel=$('btnGas').querySelector('small');
+  if(gasLabel)gasLabel.textContent='GAS';
+  renderHUD();toast('🏖️ Zurück am Atlantikstrand. Das Surfbrett bleibt dir!',3);
+  return true;
+}
+function surfAction(){
+  if(atlantic.onboard){
+    const close=atlantic.z<=570;
+    openModal('🏄 Atlantik – Surfen',
+      'Lenke mit dem Joystick / WASD. Gas oder W paddelt, Bremse hält an. Fahre in die Brandung zurück, um am Strand abzusteigen.',
+      [{label:'🏖️ Am Strand vom Brett steigen',primary:true,disabled:!close,run:stopSurf},
+       {label:'Weitersurfen',run:()=>{}}]);
+    return true;
+  }
+  if(surfShopAction())return true;
+  if(player.car||player.z<435||player.z>535)return false;
+  if(state.inventory.includes('Surfbrett')){
+    toast('🏄 Du hast ein Surfbrett – öffne 🎒 Inventar und wähle Surfbrett benutzen.',3);
+    return true;
+  }
+  return false;
+}
+function updateSurf(dt){
+  if(!atlantic.onboard)return;
+  const throttle=Math.max(0,input.forward)+(input.gas?1:0);
+  const brake=Math.max(0,-input.forward)+(input.brake?1:0);
+  const steer=THREE.MathUtils.clamp(input.side,-1,1);
+  atlantic.heading+=steer*dt*(1.15+atlantic.speed*.045);
+  // Atlantic waves travel toward the beach; catching a crest supplies a boost.
+  const directionToBeach=Math.max(0,Math.cos(atlantic.heading));
+  const boost=atlantic.z>600?2.3*directionToBeach*Math.max(0,
+    Math.sin(atlantic.z*.077-elapsed*2.8+atlantic.x*.006)) : 0;
+  atlantic.speed+=dt*(throttle*7.9+boost*2.2-brake*11.8-atlantic.speed*.42);
+  atlantic.speed=THREE.MathUtils.clamp(atlantic.speed,0,22);
+  const nx=atlantic.x+Math.sin(atlantic.heading)*atlantic.speed*dt;
+  const nz=atlantic.z-Math.cos(atlantic.heading)*atlantic.speed*dt;
+  atlantic.x=THREE.MathUtils.clamp(nx,-620,1850);
+  atlantic.z=THREE.MathUtils.clamp(nz,552,atlantic.seaMax-9);
+  if(nx!==atlantic.x||nz!==atlantic.z)atlantic.speed*=.42;
+  const height=atlanticWaveHeight(atlantic.x,atlantic.z);
+  atlantic.board.position.set(atlantic.x,height+.12,atlantic.z);
+  atlantic.board.rotation.set(.07*Math.sin(elapsed*3),-atlantic.heading,
+    .08*Math.sin(atlantic.z*.077-elapsed*2.8));
+  player.x=atlantic.x;player.z=atlantic.z;player.y=height+.62;
+  player.heading=atlantic.heading;
+  avatar.group.position.set(player.x,player.y,player.z);
+  avatar.group.rotation.y=-atlantic.heading;
+  avatar.group.visible=!firstPerson;
+}
+
+function createMountains(){
+  // Walkable green mountain heightfield: hills now have physical height,
+  // not impassable cones that trap the character at ground level.
+  hiking.huts=[
+    {id:1,x:38,z:-474},{id:2,x:225,z:-473},
+    {id:3,x:455,z:-486},{id:4,x:605,z:-467}
+  ];
+  for(const hut of hiking.huts)hut.base=rawMountainHeight(hut.x,hut.z);
+  const geometry=new THREE.PlaneGeometry(1110,345,70,30);
+  const positions=geometry.attributes.position;
+  const rgb=new Float32Array(positions.count*3);
+  const color=new THREE.Color();
+  for(let i=0;i<positions.count;i++){
+    const x=268+positions.getX(i),z=-478-positions.getY(i);
+    const y=mountainHeight(x,z);
+    positions.setZ(i,y);
+    color.set(y>105?'#bac2b0':y>68?'#829188':y>27?'#4b785d':'#548b60');
+    rgb[i*3]=color.r;rgb[i*3+1]=color.g;rgb[i*3+2]=color.b;
+  }
+  geometry.setAttribute('color',new THREE.BufferAttribute(rgb,3));
+  geometry.computeVertexNormals();
+  const terrain=new THREE.Mesh(geometry,new THREE.MeshStandardMaterial({
+    vertexColors:true,roughness:.96,flatShading:false,side:THREE.DoubleSide
+  }));
+  terrain.rotation.x=-Math.PI/2;
+  terrain.position.set(268,.08,-478);scene.add(terrain);
+  hiking.terrain=terrain;
+  for(const p of mountainPeaks){
+    mountainBases.push({x:p.x,z:p.z,r:p.r*.9});
+    // Dense pine tree groups in safe, lower-altitude spots.
+    for(let i=0;i<8;i++){
+      const angle=(i/8)*Math.PI*2+.4;
+      const xx=p.x+Math.cos(angle)*p.r*1.17,zz=p.z+Math.sin(angle)*p.r*1.17;
+      if(zz> -356||zz< -611)continue;
+      const y=mountainHeight(xx,zz);
+      cyl(scene,.35,3.8,'#5d4d37',xx,y+1.9,zz);
+      for(const [dy,r] of [[3,2.1],[4.4,1.55],[5.7,1.02]]){
+        const leaves=new THREE.Mesh(new THREE.ConeGeometry(r,3.9,9),material('#315e46'));
+        leaves.position.set(xx,y+dy,zz);scene.add(leaves);
+      }
+    }
+  }
+  const routes=[
+    [[0,-327],[-23,-370],[-72,-405],[-50,-440],[12,-452],[38,-474]],
+    [[38,-474],[85,-444],[140,-433],[185,-455],[225,-473]],
+    [[225,-473],[270,-440],[322,-427],[375,-455],[455,-486]],
+    [[455,-486],[493,-439],[550,-423],[605,-467]]
+  ];
+  for(const route of routes){hiking.trails.push(route);createHikingTrail(route);}
+  for(const hut of hiking.huts)createBlackForestHut(hut);
+  frontSign('🥾 SCHWARZWALD WANDERWEG',0,8,-356,32,'#f9edce','#385e48');
+  frontSign('4 HÜTTEN · SCHLAFEN · FEUERSTELLEN',0,5,-361,36,'#fcf2d5','#425e55');
+}
+function campfireAction(){
+  if(!playing||player.car||atlantic.onboard||rail.onboard||flight.onboard||busRide.bus)return false;
+  const fire=hiking.fires.find(fire=>near(player,fire,5.9));if(!fire)return false;
+  if(fire.lit){
+    openModal('🔥 Lagerfeuer an der Schwarzwald-Hütte',
+      'Das kleine Lagerfeuer brennt in der markierten Stein-Feuerstelle. Du kannst es löschen.',
+      [{label:'💧 Feuer löschen',primary:true,run:()=>{fire.lit=false;fire.flame.visible=false;toast('💧 Lagerfeuer gelöscht.',3)}},
+       {label:'Schließen',run:()=>{}}]);
+    return true;
+  }
+  if(!state.inventory.includes('Feuerzeug')){
+    toast('🔥 Für das Lagerfeuer brauchst du ein Feuerzeug aus dem CITY MARKT (35 € Spielgeld).',4);
+    return true;
+  }
+  openModal('🔥 Feuerstelle '+fire.id,
+    'Feuerzeug vorhanden. Das Lagerfeuer kann nur hier am dafür vorgesehenen Spielplatz angezündet werden.',
+    [{label:'🔥 Lagerfeuer anzünden',primary:true,run:()=>{fire.lit=true;fire.flame.visible=true;toast('🔥 Lagerfeuer brennt! Feuerzeug bleibt im Inventar.',4)}},
+     {label:'Schließen',run:()=>{}}]);
+  return true;
+}
+function hikingAction(){
+  if(!playing||player.car||atlantic.onboard||busRide.bus)return false;
+  if(campfireAction())return true;
+  for(const hut of hiking.huts){
+    if(near(player,hut,12)){
+      openModal('🛖 Schwarzwald-Hütte '+hut.id,
+        'In dieser Hütte gibt es ein Bett und einen sicheren Schlafplatz. Du kannst eintreten und übernachten.',
+        [{label:'🚪 Hütte betreten',run:()=>{
+          player.x=hut.x;player.z=hut.z-3.0;player.y=mountainHeight(player.x,player.z);
+          avatar.group.position.set(player.x,player.y,player.z);
+          toast('🛖 Du bist in der Schwarzwald-Hütte.',3);
+        }},{label:'🛏️ Bis zum Morgen schlafen',primary:true,run:()=>{
+          day=.25;player.vertical=0;
+          player.y=mountainHeight(player.x,player.z);
+          avatar.group.position.set(player.x,player.y,player.z);
+          toast('🌄 Gut geschlafen! Ein neuer Morgen im Schwarzwald.',4);
+        }},{label:'Schließen',run:()=>{}}]);return true;
+    }
+  }
+  return false;
+}
+function updateHikingFires(){
+  for(const fire of hiking.fires){
+    if(!fire.flame||!fire.lit)continue;
+    const v=Math.sin(elapsed*9+fire.id*2.7);
+    fire.flame.scale.set(.67+v*.12,1.45+v*.35,.7+v*.09);
+    fire.flame.position.y=fire.y+1.7+Math.sin(elapsed*7+fire.id)*.22;
+  }
+}
+
 function initialise(){
   buildCity();createCityBuses();
   if(flight.side===1)createFranceRegion();createNPCs();createTraffic();createBicycles();collectiblesCreate();createPoliceAndHeli();createRobberyEvent();addMotorbike();
@@ -2166,8 +2559,8 @@ function initialise(){
 }
 function renderHUD(){
   $('cash').textContent=state.cash.toLocaleString('de-DE')+' €';
-  $('vehicle').textContent=flight.onboard?'✈️ Im Flugzeug':busRide.bus?'🚌 Im Stadtbus':rail.onboard?'🚆 Im Zug':player.car?(player.car.bike?'🏍️ ':'🚗 ')+player.car.name:'🚶 Zu Fuß';
-  $('speed').textContent=player.car?Math.round(Math.abs(player.car.speed)*3.6)+' km/h · ⛽ '+Math.round(player.car.fuel)+'%'+(player.car.elevation>1?' · P'+Math.round(player.car.elevation/5):''):'0 km/h';
+  $('vehicle').textContent=atlantic.onboard?'🏄 Auf dem Surfbrett':flight.onboard?'✈️ Im Flugzeug':busRide.bus?'🚌 Im Stadtbus':rail.onboard?'🚆 Im Zug':player.car?(player.car.bike?'🏍️ ':'🚗 ')+player.car.name:'🚶 Zu Fuß';
+  $('speed').textContent=atlantic.onboard?'🏄 '+Math.round(atlantic.speed*3.6)+' km/h':player.car?Math.round(Math.abs(player.car.speed)*3.6)+' km/h · ⛽ '+Math.round(player.car.fuel)+'%'+(player.car.elevation>1?' · P'+Math.round(player.car.elevation/5):''):'0 km/h';
   $('progress').textContent='🏁 '+state.wins+' Siege';
   $('wanted').textContent=crimeState.wanted?'🚓 Fahndung '+crimeState.wanted+'/3':'🟢 Keine Fahndung';
   const goal=airports[flight.side].gate;
@@ -2176,9 +2569,11 @@ function renderHUD(){
   $('navigation').textContent=flight.onboard?'✈️ '+airports[1-flight.stop].country+' · im Flug':
     flight.side===1?'🇫🇷 RIVIÈRE · Landschaft: '+france.w+' × '+france.d+' m · Flughafen '+Math.round(distance)+' m '+bearing:
     '🇩🇪 CITY · Flughafen '+Math.round(distance)+' m '+bearing;
-  document.body.classList.toggle('driving',!!player.car);
+  document.body.classList.toggle('driving',!!player.car||atlantic.onboard);
+  document.body.classList.toggle('surfing',atlantic.onboard);
   document.body.classList.toggle('wanted',crimeState.wanted>0);
-  if(busRide.bus){$('mission').textContent='🚌 Linie '+busRide.bus.routeId+' · Nächster Halt: '+busStops[(busRide.bus.stopIndex+1)%busStops.length].name+' · E / AKTION zum Aussteigen am Halt.';}
+  if(atlantic.onboard){$('mission').textContent='🏄 ATLANTIK: Joystick zum Lenken, Gas/W zum Paddeln, Bremse zum Anhalten. Reite die Wellen und fahre ans Ufer zurück.';}
+  else if(busRide.bus){$('mission').textContent='🚌 Linie '+busRide.bus.routeId+' · Nächster Halt: '+busStops[(busRide.bus.stopIndex+1)%busStops.length].name+' · E / AKTION zum Aussteigen am Halt.';}
   else if(flight.onboard){$('mission').textContent='✈️ Flug nach '+airports[1-flight.stop].country+' · '+Math.round(flight.progress*100)+' % Strecke';}
   else if(flight.side===1&&france.activeJob){$('mission').textContent='🇫🇷 Französischer Lieferjob: Folge dem grünen Marker zum Markt in Rivière. +200 € Spielgeld.';}
   else if(flight.side===1){$('mission').textContent='🇫🇷 Bonjour! Auch in Frankreich fahren Autos! Bei Autos Rivière kannst du Renault, Peugeot und Citroën kaufen. Fluss, Château, Dörfer und Mietwagen bleiben.';}
@@ -2278,21 +2673,42 @@ function showInventory(){
   if(phoneIsOpen()){closePhone();return;}
   const counts=new Map();
   for(const item of state.inventory)counts.set(item,(counts.get(item)||0)+1);
-  const lines=counts.size?[...counts].map(([item,count])=>item+' × '+count).join(' · '):'Du hast noch keine Sachen. Besuche den City Markt oder das Café.';
-  openModal('🎒 Dein Inventar',lines+'\n\n'+(state.owned?'🚗 Fahrzeug: Veloce GT.':'🚶 Noch kein eigenes Auto.')+
-    '\n💰 Guthaben: '+state.cash+' €',[
-      {label:'🧃 Getränk verwenden',disabled:!state.inventory.includes('Getränk'),run:()=>useItem('Getränk')},
-      {label:'🥪 Sandwich essen',disabled:!state.inventory.includes('Sandwich'),run:()=>useItem('Sandwich')},
-      {label:'🍰 Kuchen essen',disabled:!state.inventory.includes('Kuchen'),run:()=>useItem('Kuchen')},
-      {label:state.inventory.includes('Smartphone')?'📱 Smartphone aus der Tasche holen':'📱 Smartphone – erst im CITY MARKT kaufen · 270 €',
-       disabled:!state.inventory.includes('Smartphone'),primary:state.inventory.includes('Smartphone'),run:openPhone},
-      {label:'🍞 Toast essen',disabled:!state.inventory.includes('Toast'),run:()=>useItem('Toast')},
-      {label:'Schließen',run:()=>{}}
-  ]);
+  const items=counts.size?[...counts].map(([item,count])=>item+' × '+count).join(' · '):
+    'Du hast noch keine Sachen. Schau im EDEKA, CITY MARKT oder Surfshop vorbei.';
+  const foodNames=['Getränk','Sandwich','Kuchen','Toast',...groceryCatalog.map(p=>p.name)];
+  const food=[...new Set(foodNames)].filter(name=>state.inventory.includes(name));
+  const options=food.map(name=>({
+    label:'🍎 '+name+' verwenden ('+counts.get(name)+' vorhanden)',
+    run:()=>useItem(name)
+  }));
+  options.push({
+    label:state.inventory.includes('Smartphone')?'📱 Smartphone herausholen':'📱 Smartphone · CITY MARKT',
+    disabled:!state.inventory.includes('Smartphone'),run:openPhone
+  });
+  options.push({
+    label:state.inventory.includes('Surfbrett')?'🏄 Surfbrett benutzen':'🏄 Surfbrett · beim Atlantikstrand kaufen',
+    disabled:!state.inventory.includes('Surfbrett'),
+    run:()=>{if(!trySurfboard())toast('🏄 Gehe zum Atlantikstrand, um zu surfen.',3);}
+  });
+  options.push({
+    label:state.inventory.includes('Feuerzeug')?'🔥 Feuerzeug – am Lagerfeuer benutzen':'🔥 Feuerzeug · im CITY MARKT kaufen',
+    disabled:!state.inventory.includes('Feuerzeug'),
+    run:()=>{if(!campfireAction())toast('🔥 Gehe zu einer markierten Feuerstelle in den Schwarzwald-Bergen.',3);}
+  });
+  options.push({label:'Schließen',run:()=>{}});
+  openModal('🎒 Dein Inventar',items+'\n\n🚘 Fahrzeuge: '+(state.owned?'Veloce GT':'keine')+
+    '\n💰 Guthaben: '+state.cash+' €',options);
 }
 function useItem(name){
   const at=state.inventory.indexOf(name);
-  if(at>=0){state.inventory.splice(at,1);save();toast('✅ '+name+' verwendet!');}
+  if(at<0)return false;
+  const edible=new Set(['Getränk','Sandwich','Kuchen','Toast',...groceryCatalog.map(p=>p.name)]);
+  if(!edible.has(name))return false;
+  state.inventory.splice(at,1);
+  // Eaten/drunk groceries genuinely help in the game for 45 seconds.
+  player.foodBoostUntil=Math.max(elapsed,player.foodBoostUntil||0)+45;
+  save();toast('🍎 '+name+' verwendet! Du hast 45 Sekunden extra Energie.',3);
+  return true;
 }
 function spend(cost,success){if(state.cash<cost){toast('Nicht genug Spielgeld! Du brauchst '+cost+' €.');return;}state.cash-=cost;success();save();renderHUD();}
 function showShop(s){
@@ -2300,6 +2716,10 @@ function showShop(s){
     openModal('🛒 City Markt','Du bist im Laden. Wähle eine Ware. Alles kostet nur virtuelles Spielgeld.',[
       {label:'🥤 Getränk · 15 €',run:()=>spend(15,()=>{state.inventory.push('Getränk');toast('Getränk gekauft!')})},
       {label:'🎒 Rucksack · 80 €',run:()=>spend(80,()=>{state.inventory.push('Rucksack');toast('Rucksack im Inventar!')})},
+      {label:state.inventory.includes('Feuerzeug')?'✅ Feuerzeug bereits im Rucksack':'🔥 Feuerzeug kaufen · 35 €',
+       disabled:state.inventory.includes('Feuerzeug'),run:()=>spend(35,()=>{
+         state.inventory.push('Feuerzeug');toast('🔥 Feuerzeug gekauft! An den markierten Lagerfeuern in den Schwarzwald-Bergen benutzen.',4);
+       })},
       {label:state.inventory.includes('Smartphone')?'✅ Smartphone bereits gekauft':'📱 Smartphone kaufen · 270 €',
        disabled:state.inventory.includes('Smartphone'),
        run:()=>spend(270,()=>{state.inventory.push('Smartphone');toast('📱 Smartphone gekauft! Öffne 🎒 Inventar, um es herauszuholen.');})}
@@ -2360,6 +2780,7 @@ function setCar(car){
 }
 function tryVehicle(){
   if(showModal||!playing||busRide.bus||rail.onboard||flight.onboard)return;
+  if(atlantic.onboard){stopSurf();return;}
   if(edeka.carrying&&!player.car){toast('🛒 Stelle den Einkaufswagen ab, bevor du Auto fährst.',3);return;}
   if(player.car){setCar(null);return;}
   const car=nearestCar();
@@ -2549,6 +2970,8 @@ function updateWanted(dt){
 function interact(){
   if(!playing||showModal||crimeState.arrestTime>0)return;
   if(flight.onboard)return;
+  if(atlantic.onboard){surfAction();return;}
+  if(!player.car&&surfShopAction())return;
   if(busRide.bus){busAction();return;}
   if(rail.onboard){trainSeatMenu();return;}
   if(!player.car&&busAction())return;
@@ -2557,6 +2980,7 @@ function interact(){
   if(!player.car&&trainAction())return;
   if(nearPump()){openFuelMenu(player.car);return;}
   if(!player.car&&edekaAction())return;
+  if(!player.car&&hikingAction())return;
   if(!player.car&&homeAction())return;
   if(!player.car&&burglaryAction())return;
   if(state.job&&near(player,targets[state.jobTarget],9)){finishJob();return;}
@@ -2572,7 +2996,12 @@ function interact(){
 }
 function wallCollision(x,z,radius=.65,isVehicle=false){
   // Enlarged vehicle bounds: cars MUST stay outside every building including shop doors.
-  if(x< -680+radius||x>4800-radius||Math.abs(z)>620-radius)return true;
+  const surfing=atlantic.onboard&&!isVehicle&&x<2200;
+  if(x< -680+radius||x>4800-radius||z< -620+radius)return true;
+  if(x<2200){
+    if(surfing){if(z>atlantic.seaMax-radius||x< -625||x>1870)return true;}
+    else if(z>atlantic.shoreZ-radius)return true;
+  }else if(z>620-radius)return true;
   if(x>1920-radius&&x<2200+radius)return true;
   if(france.built&&x>=2200&&x<=4800&&riverCollision(x,z,radius))return true;
   if(isVehicle&&crossingCollision(x,z,radius))return true;
@@ -2581,7 +3010,7 @@ function wallCollision(x,z,radius=.65,isVehicle=false){
     z>edeka.front-radius&&z<edeka.z+edeka.d/2+radius)return true;
   if(isVehicle)for(const o of obstacles){if(Math.hypot(x-o.x,z-o.z)<o.r+radius)return true;}
   if(isVehicle&&garageRailingCollision(x,z,radius,player.car))return true;
-  for(const hill of mountainBases){if(Math.hypot(x-hill.x,z-hill.z)<hill.r+radius)return true;}
+  if(isVehicle)for(const hill of mountainBases){if(Math.hypot(x-hill.x,z-hill.z)<hill.r+radius)return true;}
   for(const b of solids){
     if(Math.abs(x-b.x)<b.w/2+radius&&Math.abs(z-b.z)<b.d/2+radius)return true;
   }
@@ -2609,23 +3038,28 @@ function wallCollision(x,z,radius=.65,isVehicle=false){
 function updateFoot(dt){
   const f=Math.max(-1,Math.min(1,input.forward)),r=Math.max(-1,Math.min(1,input.side));
   const norm=Math.max(1,Math.hypot(f,r));const moving=Math.hypot(f,r)>.1;
-  const speed=(input.sprint?11:6.8)*dt/norm;
+  const energy=elapsed<(player.foodBoostUntil||0)?1.17:1;
+  const speed=(input.sprint?11:6.8)*dt*energy/norm;
   const yaw=player.cameraYaw,dirX=Math.sin(yaw)*f+Math.cos(yaw)*r;
   const dirZ=-Math.cos(yaw)*f+Math.sin(yaw)*r;
+  const oldGround=mountainHeight(player.x,player.z);
   const nx=player.x+dirX*speed,nz=player.z+dirZ*speed;
-  if(!wallCollision(nx,player.z))player.x=nx;
-  if(!wallCollision(player.x,nz))player.z=nz;
+  if(!wallCollision(nx,player.z)&&Math.abs(mountainHeight(nx,player.z)-oldGround)<2.6)
+    player.x=nx;
+  if(!wallCollision(player.x,nz)&&Math.abs(mountainHeight(player.x,nz)-mountainHeight(player.x,player.z))<2.6)
+    player.z=nz;
   if(moving)player.heading=Math.atan2(dirX,-dirZ);
-  if(player.y>0||player.vertical!==0){
+  const floor=mountainHeight(player.x,player.z);
+  if(player.y>floor+.01||player.vertical!==0){
     player.vertical-=22*dt;player.y+=player.vertical*dt;
-    if(player.y<=0){player.y=0;player.vertical=0;}
-  }
+    if(player.y<=floor){player.y=floor;player.vertical=0;}
+  }else{player.y=floor;player.vertical=0;}
   avatar.group.position.set(player.x,player.y,player.z);
   avatar.group.rotation.y=-player.heading;
   const walk=Math.sin(elapsed*(input.sprint?19:13))*(moving?.33:0);
   avatar.legs[0].rotation.x=walk;avatar.legs[1].rotation.x=-walk;
 }
-function jump(){if(player.car||busRide.bus||rail.onboard||flight.onboard||!playing||showModal)return;if(player.y===0){player.vertical=9;toast('⬆ Spring! ',.8);}}
+function jump(){if(player.car||busRide.bus||rail.onboard||flight.onboard||atlantic.onboard||!playing||showModal)return;if(Math.abs(player.y-mountainHeight(player.x,player.z))<.2){player.vertical=9;toast('⬆ Spring! ',.8);}}
 function updateCar(dt){
   const c=player.car;
   if(!c)return;
@@ -2756,6 +3190,9 @@ function updateShopsRoof(){
       deck.visible=!inside||(deckHeight<(player.car.elevation||0)+.10);
     }
   }
+  for(const hut of hiking.huts){
+    if(hut.roof)hut.roof.visible=!(Math.abs(player.x-hut.x)<7.5&&Math.abs(player.z-hut.z)<7.0&&!player.car);
+  }
   for(const s of shops){
     const showCeiling=!(Math.abs(player.x-s.x)<s.w/2-1&&player.z>s.front&&player.z<s.z+s.d/2);
     s.roof.visible=showCeiling;
@@ -2763,6 +3200,19 @@ function updateShopsRoof(){
   }
 }
 function updateCamera(dt){
+  if(atlantic.onboard){
+    const yaw=player.cameraYaw,eye=new THREE.Vector3(player.x,player.y+1.35,player.z);
+    if(firstPerson){
+      camera.position.lerp(eye,Math.min(1,dt*12));
+      camera.lookAt(eye.x+Math.sin(yaw)*19,eye.y+.3+player.camPitch*10,eye.z-Math.cos(yaw)*19);
+      avatar.group.visible=false;
+    }else{
+      const desired=new THREE.Vector3(player.x-Math.sin(yaw)*12,player.y+6.6,player.z+Math.cos(yaw)*12);
+      camera.position.lerp(desired,Math.min(1,dt*6));
+      camera.lookAt(player.x,player.y+1,player.z);avatar.group.visible=true;
+    }
+    return;
+  }
   if(busRide.bus&&firstPerson){
     const bus=busRide.bus,h=bus.heading;
     const eye=new THREE.Vector3(bus.x+1.6*Math.sin(h),2.65,bus.z-1.6*Math.cos(h));
@@ -2811,6 +3261,12 @@ function drawMap(){
   c.clearRect(0,0,W,W);c.save();c.beginPath();c.arc(88,88,86,0,Math.PI*2);c.clip();
   c.fillStyle=onFrance?'#91a879':'#789276';c.fillRect(0,0,W,W);
   c.translate(88,88);
+  if(!onFrance&&player.z>380){
+    c.fillStyle='#4b9eb6';
+    c.fillRect(-88,(atlantic.shoreZ-player.z)*scale,176,176);
+    c.fillStyle='#dec68e';
+    c.fillRect(-88,(447-player.z)*scale,176,Math.max(1,(atlantic.shoreZ-447)*scale));
+  }
   if(onFrance){
     c.fillStyle='#497f9a';
     for(let z=-600;z<=600;z+=10)
@@ -2826,6 +3282,10 @@ function drawMap(){
     c.fillRect(-88,(r-player.z)*scale-3,176,6);
   }
   const dots=[
+    ...(onFrance?[]:[
+      {x:atlantic.shop.x,z:atlantic.shop.z,color:'#67dfff'},
+      ...hiking.huts.map(h=>({x:h.x,z:h.z,color:'#f8d999'}))
+    ]),
     ...busStops.map(stop=>({x:stop.x,z:stop.z,color:'#f7da82'})),
     {x:home.x,z:home.z,color:'#a8ed9b'},
     {x:edeka.x,z:edeka.z,color:'#f9e55a'},
@@ -2854,7 +3314,22 @@ function drawMap(){
 }
 function hint(){
   let text='';
-  if(busRide.bus){text='🚌 Im Bus: E / AKTION an der Haltestelle aussteigen · V / 👁 Kamera';}
+  if(atlantic.onboard){
+    text='🏄 ATLANTIK: Joystick lenken · Gas/W paddeln · E/AKTION: am Strand absteigen';
+  }
+  else if(!player.car&&!busRide.bus&&!rail.onboard&&!flight.onboard&&near(player,atlantic.shop,22)){
+    text='🏄 E / AKTION: Atlantik Surf Shop · Surfbrett kaufen & surfen';
+  }
+  else if(!player.car&&hiking.fires.some(f=>near(player,f,7))){
+    text='🔥 E / AKTION: Lagerfeuer mit Feuerzeug anzünden oder löschen';
+  }
+  else if(!player.car&&hiking.huts.some(h=>near(player,h,14))){
+    text='🛖 E / AKTION: Schwarzwald-Hütte betreten & schlafen';
+  }
+  else if(!player.car&&player.z< -352&&player.z> -620&&player.x>-270&&player.x<780){
+    text='🥾 Schwarzwald-Wanderweg: Berge hinaufwandern und Hütten besuchen';
+  }
+  else if(busRide.bus){text='🚌 Im Bus: E / AKTION an der Haltestelle aussteigen · V / 👁 Kamera';}
   else if(rail.onboard){text=rail.interior.seat===0?'🚆 Wischen + Joystick/WASD: im Gang laufen · E / AKTION: Sitz wählen':'🚆 Du sitzt · E / AKTION: Aufstehen oder Platz wechseln';}
   else if(france.carMarket&&!player.car&&near(player,{x:france.carMarket.x,z:france.carMarket.front-4},21)){
     text='🇫🇷 E / AKTION: Renault, Peugeot oder Citroën kaufen';
@@ -2917,9 +3392,10 @@ function updateDay(dt){
   ambient.intensity=1.25+daylight*.85;
   sun.intensity=1.3+daylight*.85;
   const french=player.x>=2200||(flight.onboard&&flight.stop===0&&flight.progress>.68);
-  const sky=new THREE.Color(french?'#b4cad4':'#8aafc8').lerp(new THREE.Color(french?'#e0d4ca':'#cbd5d7'),Math.max(0,1-daylight)*.55);
-  scene.fog.near=french?245:200;
-  scene.fog.far=french?800:570;
+  const oceanNear=atlantic.onboard||player.z>420&&player.x<2200;
+  const sky=new THREE.Color(oceanNear?'#9ed0e6':french?'#b4cad4':'#8aafc8').lerp(new THREE.Color(oceanNear?'#ebd3b9':french?'#e0d4ca':'#cbd5d7'),Math.max(0,1-daylight)*.55);
+  scene.fog.near=oceanNear?380:(french?245:200);
+  scene.fog.far=oceanNear?1120:(french?800:570);
   scene.background.copy(sky);scene.fog.color.copy(sky);
 }
 function tick(t){
@@ -2932,9 +3408,13 @@ function tick(t){
     input.side=Number(!!keys.KeyD||!!keys.ArrowRight)-Number(!!keys.KeyA||!!keys.ArrowLeft)+stickValue.x;
     input.forward=THREE.MathUtils.clamp(input.forward,-1,1);input.side=THREE.MathUtils.clamp(input.side,-1,1);
     input.sprint=!!keys.ShiftLeft||!!keys.ShiftRight||touchSprint;
-    if(crimeState.arrestTime>0||busRide.bus||rail.onboard||flight.onboard||phoneIsOpen()){}else if(player.car)updateCar(dt);else updateFoot(dt);
+    if(crimeState.arrestTime>0||busRide.bus||rail.onboard||flight.onboard||phoneIsOpen()){}
+    else if(atlantic.onboard)updateSurf(dt);
+    else if(player.car)updateCar(dt);else updateFoot(dt);
     updateTrainWalk(dt);
     updateEdekaCart();
+    updateHikingFires();
+    updateAtlanticWaves();
     updateRail(dt);
     updateCityBuses(dt);
     updateFlight(dt);
@@ -2998,7 +3478,7 @@ function setupControls(){
   }
   $('closeModal').addEventListener('click',closeModal);
   $('modal').addEventListener('click',e=>{if(e.target===$('modal'))closeModal();});
-  $('help').addEventListener('click',()=>openModal('🎮 Steuerung & Ziele','iPad: linker Joystick bewegt den Menschen bzw. lenkt das Auto. Gas und Bremse im Auto rechts. Wische rechts über die Stadt, um dich umzusehen. PC: WASD, E Aktion, F Ein-/Aussteigen, V Perspektive, Leertaste springen, Shift sprinten, R Rennen am blauen Marker. Der goldene Wagen ist kostenlos geliehen. Jobs bringen 350 €, Rennen bis 650 €. Der rote Sportwagen kostet 950 €. NEU: Flughafen im Osten (der Wegweiser zeigt die Entfernung). Flugticket am Terminal für 100 € kaufen, beim stehenden Flugzeug mit AKTION einsteigen und nach Frankreich fliegen. Rückflüge brauchen ebenfalls ein Ticket. Der Bahnübergang liegt westlich der City: Bei herannahendem Zug schließen Schranken automatisch – davor halten! NEU: Dein eigenes Wohnhaus liegt im Südwesten (Küche mit Toast, WC und Bett). Das rote Motorrad steht neben dem Haus, kostenlos fahren mit F. G = Schlagen, H = Spielfiguren berauben bzw. Einbruch an einer fremden Tür, E = Wertsachen mitnehmen. Alles nur im Spiel ohne Blut; die Polizei fahndet bei Straftaten. 📱 NEU 1.5: Im CITY MARKT Smartphone für 270 € kaufen, dann oben auf 🎒 INVENTAR und auf Smartphone aus der Tasche holen tippen. Vor deinem Gesicht erscheint das bedienbare Handy mit Blockwelt-Bauspiel, Snake, Stadtplan, Nachrichten und dem Telefon. Unter 110/112 werden ausschließlich fiktive Spielfiguren in City Racer gerufen, niemals echte Notrufstellen. Handy mit ✕ wegstecken. Berge mit Aussichtspunkt liegen nördlich der Stadt. NEU VERSION 1.8: CITY hat zwölf weitere Gebäude und rundere Menschen und Laternen. Das große Schild BAHNÜBERGANG ist weg; Schranken und Warnlampen bleiben. Zwei Stadtbusse fahren durch sechs Haltestellen. Busse halten: Am H-Zeichen mit E/AKTION kostenlos einsteigen und am Halt mit E/AKTION aussteigen. Im Zug kannst du nach Aufstehen mit WASD oder dem iPad-Joystick durch den Mittelgang aller drei Wagen laufen. In Deutschland steigen einige Fahrer aus ihren Autos aus, gehen auf den Gehweg und steigen wieder ein. Fußgängerampeln zeigen Rot und Grün: Überquere die Straße bei Grün; die NPCs warten bei Rot. In Frankreich fahren sechzehn Autos mit verschiedenen Karosserien; bei AUTOS RIVIÈRE kannst du Renault 5, Peugeot 3008 und Citroën C3 mit Spielgeld kaufen. NEU VERSION 1.4: Fünf Regionalflugzeuge sind zu sehen, vier davon fliegen KI-Landeanflüge. REGIONAL AIR fliegt jetzt häufiger und schneller; das Terminal zeigt die ungefähre Wartezeit. Im Regionalzug kannst du die Ich-Perspektive nutzen, durch die Fenster schauen und den Schaffner sehen. Drücke im Zug E bzw. AKTION zum Aufstehen oder für einen Sitzplatz. Während du im Mittelgang stehst, kannst du mit Joystick/WASD wirklich durch alle drei Wagen laufen. V bzw. der Kamera-Knopf wechselt zur Außenansicht. Zwei Stadtbuslinien fahren über sechs Haltestellen. Busse halten etwa 8 Sekunden; stehe an der Haltestelle, drücke E/AKTION zum kostenlosen Einsteigen, fahre mit und steige an einem Halt per E/AKTION wieder aus. Die Regionalzüge haben jetzt echte Sitzreihen. NEU VERSION 1.3: Nach dem Flug landest du in einer eigenen französischen Landschaft, die mit 2.600 × 1.250 Metern genauso groß ist wie die CITY-Region. Entdecke das Flusstal mit Brücken, Weinberge, Lavendelfelder, drei französische Dörfer, einen Markt, ein Château, Wälder und Hügel. Am französischen Flughafen steht ein kostenloser Mietwagen. Beim grünen Paket-Symbol am Flughafen gibt es einen französischen Lieferjob mit 200 € Belohnung. Für Rückflug nach Deutschland brauchst du am französischen Automaten erneut ein Flugticket für 100 €. Beide Länder werden im Spielstand gemerkt.',[{label:'Alles klar!',primary:true,run:()=>{}}]));
+  $('help').addEventListener('click',()=>openModal('🎮 Steuerung & Ziele','iPad: linker Joystick bewegt den Menschen bzw. lenkt das Auto. Gas und Bremse im Auto rechts. Wische rechts über die Stadt, um dich umzusehen. PC: WASD, E Aktion, F Ein-/Aussteigen, V Perspektive, Leertaste springen, Shift sprinten, R Rennen am blauen Marker. Der goldene Wagen ist kostenlos geliehen. Jobs bringen 350 €, Rennen bis 650 €. Der rote Sportwagen kostet 950 €. NEU: Flughafen im Osten (der Wegweiser zeigt die Entfernung). Flugticket am Terminal für 100 € kaufen, beim stehenden Flugzeug mit AKTION einsteigen und nach Frankreich fliegen. Rückflüge brauchen ebenfalls ein Ticket. Der Bahnübergang liegt westlich der City: Bei herannahendem Zug schließen Schranken automatisch – davor halten! NEU: Dein eigenes Wohnhaus liegt im Südwesten (Küche mit Toast, WC und Bett). Das rote Motorrad steht neben dem Haus, kostenlos fahren mit F. G = Schlagen, H = Spielfiguren berauben bzw. Einbruch an einer fremden Tür, E = Wertsachen mitnehmen. Alles nur im Spiel ohne Blut; die Polizei fahndet bei Straftaten. 📱 NEU 1.5: Im CITY MARKT Smartphone für 270 € kaufen, dann oben auf 🎒 INVENTAR und auf Smartphone aus der Tasche holen tippen. Vor deinem Gesicht erscheint das bedienbare Handy mit Blockwelt-Bauspiel, Snake, Stadtplan, Nachrichten und dem Telefon. Unter 110/112 werden ausschließlich fiktive Spielfiguren in City Racer gerufen, niemals echte Notrufstellen. Handy mit ✕ wegstecken. Berge mit Aussichtspunkt liegen nördlich der Stadt. NEU VERSION 1.9: In Deutschland fahren weiterhin die beiden Stadtbusse. Sie halten jetzt auch am Atlantikstrand und beim Schwarzwald-Wanderweg (acht Haltestellen). Im EDEKA gekaufte Lebensmittel findest du im Inventar und kannst sie jederzeit essen/trinken: Sie schenken 45 Sekunden extra Energie. In den Schwarzwald-Bergen gibt es richtige begehbare Höhen, Wanderwege, vier offene Hütten mit Betten und vier markierte Lagerfeuerstellen. Kaufe im CITY MARKT ein Feuerzeug für 35 Euro Spielgeld und zünde ein Lagerfeuer per E/AKTION an, wenn du in der Nähe stehst. Die Feuerzeuge bleiben im Inventar. Am südlichen Stadtrand liegt eine große fiktive Atlantikküste mit Strand und bewegten Wellen und Schaumkämmen. Beim ATLANTIK SURF SHOP kannst du ein Surfbrett für 210 Euro Spielgeld kaufen. Benutze es im Inventar am Strand oder steige direkt beim Surfshop auf. Steuere das Surfbrett mit dem Joystick, paddeln mit Gas/W, lenken links/rechts und am Ufer mit E/AKTION wieder absteigen. Die Wellen bringen beim Ritt Richtung Strand Schwung. NEU VERSION 1.8: CITY hat zwölf weitere Gebäude und rundere Menschen und Laternen. Das große Schild BAHNÜBERGANG ist weg; Schranken und Warnlampen bleiben. Zwei Stadtbusse fahren durch sechs Haltestellen. Busse halten: Am H-Zeichen mit E/AKTION kostenlos einsteigen und am Halt mit E/AKTION aussteigen. Im Zug kannst du nach Aufstehen mit WASD oder dem iPad-Joystick durch den Mittelgang aller drei Wagen laufen. In Deutschland steigen einige Fahrer aus ihren Autos aus, gehen auf den Gehweg und steigen wieder ein. Fußgängerampeln zeigen Rot und Grün: Überquere die Straße bei Grün; die NPCs warten bei Rot. In Frankreich fahren sechzehn Autos mit verschiedenen Karosserien; bei AUTOS RIVIÈRE kannst du Renault 5, Peugeot 3008 und Citroën C3 mit Spielgeld kaufen. NEU VERSION 1.4: Fünf Regionalflugzeuge sind zu sehen, vier davon fliegen KI-Landeanflüge. REGIONAL AIR fliegt jetzt häufiger und schneller; das Terminal zeigt die ungefähre Wartezeit. Im Regionalzug kannst du die Ich-Perspektive nutzen, durch die Fenster schauen und den Schaffner sehen. Drücke im Zug E bzw. AKTION zum Aufstehen oder für einen Sitzplatz. Während du im Mittelgang stehst, kannst du mit Joystick/WASD wirklich durch alle drei Wagen laufen. V bzw. der Kamera-Knopf wechselt zur Außenansicht. Zwei Stadtbuslinien fahren über sechs Haltestellen. Busse halten etwa 8 Sekunden; stehe an der Haltestelle, drücke E/AKTION zum kostenlosen Einsteigen, fahre mit und steige an einem Halt per E/AKTION wieder aus. Die Regionalzüge haben jetzt echte Sitzreihen. NEU VERSION 1.3: Nach dem Flug landest du in einer eigenen französischen Landschaft, die mit 2.600 × 1.250 Metern genauso groß ist wie die CITY-Region. Entdecke das Flusstal mit Brücken, Weinberge, Lavendelfelder, drei französische Dörfer, einen Markt, ein Château, Wälder und Hügel. Am französischen Flughafen steht ein kostenloser Mietwagen. Beim grünen Paket-Symbol am Flughafen gibt es einen französischen Lieferjob mit 200 € Belohnung. Für Rückflug nach Deutschland brauchst du am französischen Automaten erneut ein Flugticket für 100 €. Beide Länder werden im Spielstand gemerkt.',[{label:'Alles klar!',primary:true,run:()=>{}}]));
   $('fullscreen').addEventListener('click',()=>{const e=document.documentElement;if(document.fullscreenElement)document.exitFullscreen();else if(e.requestFullscreen)e.requestFullscreen().catch(()=>toast('Vollbild nicht verfügbar'));});
   $('start').addEventListener('click',()=>{$('veil').style.display='none';playing=true;lastFrame=performance.now();toast('Willkommen in City Racer! Folge dem gelben Marker.',4);});
   const area=$('stick');let pointer=null;
