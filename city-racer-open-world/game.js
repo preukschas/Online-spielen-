@@ -78,7 +78,7 @@ const ground=box(scene,2600,0.5,1250,'#719368',620,-.43,0);
 const roads=[-315,-210,-105,0,105,210,315];
 const additionalEastRoads=[420,525];
 const solids=[],shops=[],cars=[],npcs=[],traffic=[],collectibles=[],objects=[];
-const obstacles=[],trafficLights=[],bicycles=[],mountainBases=[],burglarHomes=[];
+const obstacles=[],trafficLights=[],pedestrianLights=[],crosswalkers=[],bicycles=[],mountainBases=[],burglarHomes=[];
 const garages=[{x:-262.5,z:157.5,name:'CITY PARKHAUS WEST',roof:null},
                {x:472.5,z:-157.5,name:'CITY PARKHAUS OST',roof:null}];
 const edeka={x:367.5,z:157.5,w:68,d:67,front:124,roof:null,
@@ -94,6 +94,15 @@ const groceryCatalog=[
   {name:'Schokolade',price:13,color:'#6b483c'}
 ];
 const home={x:-157.5,z:-157.5,w:40,d:35,roof:null};
+const busStops=[
+  {x:0,z:105,name:'CITY MARKT'},
+  {x:315,z:105,name:'EDEKA'},
+  {x:735,z:105,name:'FLUGHAFEN-OST'},
+  {x:735,z:315,name:'NEUSTADT'},
+  {x:315,z:315,name:'PARKHAUS'},
+  {x:0,z:315,name:'STADTPARK'}
+];
+const cityBuses=[],busRide={bus:null,seat:0};
 const crimeState={wanted:0,seconds:0,punchWait:0,attackTime:0,arrestTime:0};
 const rail={x:-351,stations:[{name:'Hauptbahnhof CITY',z:-190},{name:'Walddorf',z:248}],train:null,onboard:false,tickets:0,phase:0,dir:1,stop:0,locked:false,gates:[],gateClosed:false};
 const airports=[
@@ -101,7 +110,7 @@ const airports=[
   {name:'RIVIÈRE AÉROPORT',country:'Frankreich',gate:{x:2820,z:-120},terminal:{x:2820,z:-172},runway:{x:3000,z:-220},parkX:2960}
 ];
 const flight={plane:null,tickets:0,side:0,stop:0,phase:'parked',phaseTime:0,progress:0,onboard:false};
-const france={built:false,x:3500,z:0,w:2600,d:1250,bridges:[-105,150,375],roadsZ:[-105,150,375],roadsX:[2600,3020,3400,3800,4200,4600],rental:null,deliveries:0,activeJob:false,deliveryTarget:null,landmarks:[],ground:null};
+const france={built:false,x:3500,z:0,w:2600,d:1250,bridges:[-105,150,375],roadsZ:[-105,150,375],roadsX:[2600,3020,3400,3800,4200,4600],rental:null,deliveries:0,activeJob:false,deliveryTarget:null,landmarks:[],ground:null,carMarket:null,cars:[]};
 const law={suspect:null,arrestTimer:0,prisoner:null};
 const prison={x:262.5,z:-262.5,w:65,d:65};
 const station={x:262.5,z:157.5,pumps:[{x:242,z:143},{x:262,z:143},{x:282,z:143}]};
@@ -468,13 +477,27 @@ function tree(x,z,size=1){
   sphere(scene,1.8*size,'#3a744f',x+1.4*size,4.7*size,z);
 }
 function streetLight(x,z){
-  obstacles.push({x,z,r:.55});
-  cyl(scene,.13,7.1,'#667c86',x,3.55,z);
-  box(scene,2,.16,.25,'#70878f',x+.85,7.05,z);
+  obstacles.push({x,z,r:.6});
+  const metal=material('#6e8790',.38,.55);
+  const post=new THREE.Mesh(new THREE.CylinderGeometry(.13,.25,7.0,12),metal);
+  post.position.set(x,3.5,z);scene.add(post);
+  // Segmented, gently arched lamp neck instead of an angular box.
+  for(let i=0;i<5;i++){
+    const a=i/5*Math.PI/2, b=(i+1)/5*Math.PI/2;
+    const ax=x+.9*(1-Math.cos(a)),ay=7.03+.9*Math.sin(a);
+    const bx=x+.9*(1-Math.cos(b)),by=7.03+.9*Math.sin(b);
+    const d=Math.hypot(bx-ax,by-ay);
+    const seg=new THREE.Mesh(new THREE.CylinderGeometry(.105,.105,d,10),metal);
+    seg.position.set((ax+bx)/2,(ay+by)/2,z);
+    seg.rotation.z=-Math.atan2(bx-ax,by-ay);scene.add(seg);
+    sphere(scene,.115,'#6e8790',bx,by,z);
+  }
   const lampMat=new THREE.MeshStandardMaterial({
-    color:'#fff2d6',emissive:'#ffcf84',emissiveIntensity:.55,roughness:.43
+    color:'#fff3df',emissive:'#ffd089',emissiveIntensity:.55,roughness:.38
   });
-  box(scene,1.35,.12,.30,null,x+1.1,6.96,z,lampMat);
+  const lamp=new THREE.Mesh(new THREE.SphereGeometry(.55,14,10),lampMat);
+  lamp.scale.set(1.7,.32,.72);
+  lamp.position.set(x+.95,7.88,z);scene.add(lamp);
 }
 function createRailway(){
   // Dedicated western railway: real animated 3D carriage, not teleport-only travel.
@@ -580,7 +603,7 @@ function createRailway(){
     train.add(passenger.group);
   }
   rail.conductor=conductor.group;
-  rail.interior={cameraY:3.3,seat:0};
+  rail.interior={cameraY:3.3,seat:0,walkZ:-3.2,walkX:0};
   train.position.set(x,0,nearStop.z);
   scene.add(train);
   rail.train=train;rail.phase=0;rail.stop=0;rail.dir=1;
@@ -588,17 +611,40 @@ function createRailway(){
 function nearestRailStop(){
   return rail.stations.findIndex(st=>Math.hypot(player.x-(rail.x+14),player.z-st.z)<29);
 }
+function sitInTrain(side){
+  if(!rail.interior)return;
+  // Snap the seated viewpoint onto the nearest real seat row.
+  const positions=[-18.25,-15.5,-12.75,-10,-4.25,-1.5,1.25,4,9.75,12.5,15.25,18];
+  const current=rail.interior.walkZ||0;
+  let closest=positions[0];
+  for(const z of positions)if(Math.abs(z-current)<Math.abs(closest-current))closest=z;
+  rail.interior.walkZ=closest;
+  rail.interior.seat=side;
+  if(!firstPerson)changeCamera();
+  player.cameraYaw=rail.stop===0?Math.PI:0;
+}
 function trainSeatMenu(){
   if(!rail.onboard||!rail.train)return;
   openModal('🚆 Regionalzug – Sitze & Schaffner',
-    'Schaue dich im Wagen mit dem Finger bzw. der Maus um. Du kannst einen Sitzplatz aussuchen und den Schaffner im Gang sehen.',
+    'Stehe auf und laufe mit dem iPad-Joystick oder WASD durch den Mittelgang aller drei Wagen. Du kannst dich setzen und den Schaffner ansehen.',
     [
-      {label:'🪟 Fensterplatz links',primary:true,run:()=>{rail.interior.seat=-1;if(!firstPerson)changeCamera();player.cameraYaw=rail.stop===0?Math.PI:0;}},
-      {label:'🪟 Fensterplatz rechts',run:()=>{rail.interior.seat=1;if(!firstPerson)changeCamera();player.cameraYaw=rail.stop===0?Math.PI:0;}},
-      {label:'💺 Mittelgang / Schaffner',run:()=>{rail.interior.seat=0;if(!firstPerson)changeCamera();player.cameraYaw=rail.stop===0?Math.PI:0;}},
+      {label:'🪟 Fensterplatz links',primary:true,run:()=>sitInTrain(-1)},
+      {label:'🪟 Fensterplatz rechts',run:()=>sitInTrain(1)},
+      {label:'🚶 Aufstehen und durch den Mittelgang laufen',run:()=>{rail.interior.seat=0;if(!firstPerson)changeCamera();player.cameraYaw=rail.stop===0?Math.PI:0;}},
       {label:'👁 Außenkamera',run:()=>{if(firstPerson)changeCamera();}},
       {label:'Schließen',run:()=>{}}
     ]);
+}
+function updateTrainWalk(dt){
+  if(!rail.onboard||!firstPerson||!rail.interior||rail.interior.seat!==0)return;
+  // Real movement along a continuous passage through all three carriages.
+  const forward=Math.max(-1,Math.min(1,input.forward));
+  const sideways=Math.max(-1,Math.min(1,input.side));
+  const yaw=player.cameraYaw,speed=(input.sprint?6.2:4.2)*dt;
+  const dx=(Math.sin(yaw)*forward+Math.cos(yaw)*sideways)*speed;
+  const dz=(-Math.cos(yaw)*forward+Math.sin(yaw)*sideways)*speed;
+  rail.interior.walkX=THREE.MathUtils.clamp((rail.interior.walkX||0)+dx,-.33,.33);
+  rail.interior.walkZ=THREE.MathUtils.clamp((rail.interior.walkZ||0)+dz,-17.8,17.8);
 }
 function trainAction(){
   if(rail.onboard){toast('🚆 Bitte bis zur nächsten Station mitfahren.',2);return true;}
@@ -608,6 +654,7 @@ function trainAction(){
     if(rail.stop!==stop||rail.phase>0){toast('🚆 Zug ist unterwegs. Bitte am Bahnsteig warten.');return;}
     if(rail.tickets<1){toast('🎫 Erst ein Ticket am Automaten kaufen!');return;}
     rail.tickets--;rail.onboard=true;rail.interior.seat=0;
+    rail.interior.walkZ=rail.stop===0?-3.2:3.2;rail.interior.walkX=0;
     player.cameraYaw=rail.stop===0?Math.PI:0;player.camPitch=.04;
     if(!firstPerson)changeCamera();
     save();avatar.group.visible=false;
@@ -660,7 +707,7 @@ function createLevelCrossing(){
     red.material=new THREE.MeshBasicMaterial({color:'#8c2724'});
     rail.gates.push({x:gx,pivot,signal:red});
   }
-  sign('BAHNÜBERGANG',x+28,5,13,20,'#ffefda','#752e27');
+  // The prominent BAHNÜBERGANG sign is removed; working gates and warning lamps remain.
 }
 function updateLevelCrossing(dt){
   if(!rail.train)return;
@@ -1035,6 +1082,73 @@ function frenchLandmarks(){
   }
   sign('FRANCE – RÉGION RIVIÈRE',3215,10,100,39,'#f9e8be','#415f62');
 }
+// Cars in France: local traffic and a separately buyable French selection.
+function createFrenchCarMarket(){
+  if(france.carMarket)return;
+  const x=3090,z=243,front=z-23;
+  box(scene,70,.20,51,'#b7b2a1',x,.13,z);
+  for(const side of [-1,1]){
+    box(scene,1.1,7.8,46,'#ded4c4',x+side*32,3.9,z);
+    solids.push({x:x+side*32,z,w:1.1,d:46});
+    box(scene,22,7.8,1,'#e6d9c8',x+side*21,3.9,front);
+    solids.push({x:x+side*21,z:front,w:22,d:1});
+  }
+  box(scene,65,8,.95,'#e1d7c7',x,4,z+23);
+  solids.push({x,z:z+23,w:65,d:.95});
+  const roof=box(scene,68,.65,48,'#956f58',x,8.35,z);
+  frontSign('AUTOS RIVIÈRE',x,9.3,front-1,31,'#fff2dc','#42637c');
+  box(scene,150,.13,17,'#737d7a',x-24,.09,183);
+  for(const dx of [-24,0,24])box(scene,12,.16,.3,'#f1e7d5',x+dx,.18,188);
+  const defs=[
+    {name:'Renault 5',x:x-24,z:181,color:'#65a6a8',price:690,kind:'standard'},
+    {name:'Peugeot 3008',x:x,z:181,color:'#858f76',price:1150,kind:'suv'},
+    {name:'Citroën C3',x:x+24,z:181,color:'#c97768',price:790,kind:'standard'}
+  ];
+  for(const def of defs){
+    const owned=state.purchasedModels.includes(def.name);
+    const car=addHeroCar(def.x,def.z,def.color,def.name,def.price,owned,false,false,def.kind);
+    car.group.visible=owned;
+    car.heading=0;france.cars.push(car);
+    frontSign(def.name,def.x,4.0,def.z-7,17,'#fff4d7','#3a6070');
+  }
+  france.carMarket={x,z,front,roof,cars:france.cars};
+  france.landmarks.push({name:'Autos Rivière',x,z:front});
+}
+function frenchCarMarketAction(){
+  if(!france.carMarket||player.car||!near(player,{x:france.carMarket.x,z:france.carMarket.front-4},17))return false;
+  const options=france.cars.map(car=>({
+    label:car.owned?'✅ '+car.name+' gehört dir':'🚗 '+car.name+' · '+car.price+' €',
+    disabled:car.owned,
+    run:()=>spend(car.price,()=>{
+      car.owned=true;car.group.visible=true;
+      if(!state.purchasedModels.includes(car.name))state.purchasedModels.push(car.name);
+      toast('🚗 '+car.name+' gekauft! Er steht draußen auf dem französischen Parkplatz.',4);
+    })
+  }));
+  options.push({label:'Schließen',run:()=>{}});
+  openModal('🇫🇷 Autos Rivière','Kaufe hier französische Autos mit Spielgeld. Gekaufte Fahrzeuge kannst du draußen mit F / AUTO fahren.',options);
+  return true;
+}
+function createFrenchTraffic(){
+  if(france.trafficCreated)return;
+  france.trafficCreated=true;
+  const hues=['#78a6af','#dfb67a','#8493ab','#c98577','#638d79','#e5e4d7'];
+  for(let i=0;i<16;i++){
+    const horizontal=i<10,axis=horizontal?'x':'z';
+    const road=horizontal?france.roadsZ[i%france.roadsZ.length]:
+      france.roadsX[(i-10)%france.roadsX.length];
+    const dir=i%2===0?1:-1;
+    const x=horizontal?2380+(i*137)%2210:road+(dir>0?2.8:-2.8);
+    const z=horizontal?road+(dir>0?-3:3):(-408+(i*97)%785);
+    const kinds=['standard','suv','standard','porsche','lamborghini'];
+    const model=createCar(hues[i%hues.length],i%5===3,kinds[i%kinds.length]);
+    model.group.position.set(x,0,z);scene.add(model.group);
+    traffic.push({g:model.group,x,z,axis,dir,speed:8+(i%6)*1.8,
+      french:true,style:kinds[i%kinds.length],driver:null});
+  }
+  france.landmarks.push({name:'Verkehr in Frankreich',x:4200,z:150});
+}
+
 function createFranceRegion(){
   if(france.built)return;
   france.built=true;
@@ -1084,6 +1198,8 @@ function createFranceRegion(){
   frenchLandmarks();
   // Country-specific airport: identical ticket/boarding functionality, but distinct scenery.
   createFrenchAirport();
+  createFrenchCarMarket();
+  createFrenchTraffic();
   france.rental=addHeroCar(2874,-104,'#477e98','Rivière Mietwagen',0,false,false,true);
   sign('VOITURE DE LOCATION',2885,5,-94,24,'#fff3dd','#336878');
   france.jobMarker=marker(2884,-80,'#bfffa8');
@@ -1146,11 +1262,207 @@ function finishFrenchDelivery(){
 }
 function franceAction(){
   if(!france.built||player.x<2200)return false;
+  if(frenchCarMarketAction())return true;
   if(!player.car&&near(player,{x:2884,z:-80},10)){startFrenchDelivery();return true;}
   if(france.activeJob&&!player.car&&near(player,{x:4100,z:150},20)){
     finishFrenchDelivery();return true;
   }
   return false;
+}
+
+
+function createBusModel(color='#e8cc5a',line='1'){
+  const group=new THREE.Group(),paint=material(color,.57,.14);
+  // A city bus with rounded ends, curved roof, transparent windows and
+  // a walkable-looking, modelled driver/passenger area.
+  box(group,3.55,.37,11.5,'#485a60',0,.76,0);
+  box(group,3.38,.29,11.2,'#d7e5df',0,3.77,0);
+  for(const z of [-5.2,5.2]){
+    const cap=new THREE.Mesh(new THREE.SphereGeometry(1.78,14,10),paint);
+    cap.scale.set(.98,1.05,.42);
+    cap.position.set(0,2.1,z);group.add(cap);
+  }
+  for(const side of [-1,1]){
+    box(group,.16,.85,10.7,color,side*1.72,1.25,0);
+    box(group,.16,.45,10.9,color,side*1.72,3.53,0);
+    for(let i=0;i<5;i++){
+      const window=new THREE.Mesh(
+        new THREE.PlaneGeometry(1.82,1.55),
+        new THREE.MeshStandardMaterial({color:'#6daec2',roughness:.22,transparent:true,opacity:.43,side:THREE.DoubleSide}));
+      window.position.set(side*1.81,2.55,-4+i*2.0);
+      window.rotation.y=Math.PI/2;group.add(window);
+    }
+    for(const z of [-3.6,3.6]){
+      const wheel=cyl(group,.65,.31,'#30363b',side*1.78,.65,z);
+      wheel.rotation.z=Math.PI/2;
+      const hub=cyl(group,.3,.32,'#b4c3c4',side*1.79,.65,z);hub.rotation.z=Math.PI/2;
+    }
+  }
+  box(group,3.36,.63,11.1,null,0,1.10,0,paint);
+  for(const z of [-5.7,5.7]){
+    const pane=new THREE.Mesh(new THREE.PlaneGeometry(2.95,1.67),
+      new THREE.MeshStandardMaterial({color:'#82b7cf',roughness:.19,transparent:true,opacity:.53,side:THREE.DoubleSide}));
+    pane.position.set(0,2.65,z);group.add(pane);
+  }
+  for(const x of [-1.25,1.25])for(const z of [-3.8,-1.7,.4,2.5]){
+    box(group,.84,.18,.95,'#4d8192',x,1.48,z);
+    box(group,.85,.82,.16,'#3f7184',x,1.91,z+.44);
+  }
+  const driver=makeHuman('#355f72','#cda381');
+  driver.group.scale.set(.72,.72,.72);driver.group.position.set(-1.0,1.1,-4.45);
+  group.add(driver.group);
+  const led=frontSign('BUS '+line,0,4.07,-5.78,2.9,'#ffec9f','#15344a',group);
+  for(const x of [-1.20,1.20]){
+    const light=sphere(group,.32,'#ffe7b0',x,1.35,-5.75);
+    light.scale.set(1,.66,.32);
+  }
+  return group;
+}
+function createCityBuses(){
+  for(const [index,stop] of busStops.entries()){
+    const postX=stop.x+11.7,postZ=stop.z+11.7;
+    cyl(scene,.18,4.1,'#53717d',postX,2.05,postZ);
+    const head=new THREE.Mesh(new THREE.SphereGeometry(.55,12,10),material('#d9b752'));
+    head.position.set(postX,4.15,postZ);head.scale.set(1,.20,1);scene.add(head);
+    frontSign('H · STADTBUS',postX,5,postZ-1.0,7,'#eafff5','#225a71');
+    box(scene,5,.44,1.75,'#8b9b9e',postX+2,.28,postZ+3);
+    box(scene,5,.90,.2,'#506c7a',postX+2,.92,postZ+3.8);
+  }
+  for(const [i,index] of [0,3].entries()){
+    const start=busStops[index];
+    const g=createBusModel(i===0?'#ead15a':'#77b3d2',String(i+1));
+    g.position.set(start.x,0,start.z);scene.add(g);
+    cityBuses.push({group:g,x:start.x,z:start.z,heading:i===0?Math.PI/2:-Math.PI/2,
+      speed:i===0?18:17,stopIndex:index,dwell:8,routeId:i+1,boarded:false});
+  }
+}
+function nearestBusStop(){
+  if(player.car||rail.onboard||flight.onboard)return -1;
+  return busStops.findIndex(stop=>near(player,stop,20));
+}
+function busAtStop(index){
+  return cityBuses.find(bus=>bus.stopIndex===index&&bus.dwell>0&&
+    Math.hypot(bus.x-busStops[index].x,bus.z-busStops[index].z)<2);
+}
+function busAction(){
+  if(busRide.bus){
+    const bus=busRide.bus,stop=busStops[bus.stopIndex];
+    const canExit=bus.dwell>0&&near(bus,stop,2);
+    openModal('🚌 Stadtbus – Linie '+bus.routeId,
+      'Du fährst gerade mit dem Bus durch CITY. Nächster Halt: '+busStops[(bus.stopIndex+1)%busStops.length].name+
+      '. Bei einer Haltestelle kannst du aussteigen.',
+      [{label:'🚶 An Haltestelle '+stop.name+' aussteigen',primary:true,disabled:!canExit,run:()=>{
+        if(!(bus.dwell>0&&near(bus,stop,2)))return;
+        busRide.bus=null;bus.boarded=false;
+        if(firstPerson)changeCamera();
+        player.x=stop.x+12;player.z=stop.z+12;
+        avatar.group.position.set(player.x,0,player.z);
+        avatar.group.visible=true;renderHUD();
+        toast('🚌 Ausgestiegen: '+stop.name,3);
+      }},{label:'Weiterfahren',run:()=>{}}]);
+    return true;
+  }
+  const i=nearestBusStop();if(i<0)return false;
+  const bus=busAtStop(i),stop=busStops[i];
+  const options=[];
+  if(bus){
+    options.push({label:'🚌 In Linie '+bus.routeId+' einsteigen · kostenlos',primary:true,run:()=>{
+      if(!busAtStop(i)||busRide.bus)return;
+      busRide.bus=bus;bus.boarded=true;busRide.seat=0;
+      if(!firstPerson)changeCamera();
+      avatar.group.visible=false;player.cameraYaw=bus.heading;renderHUD();
+      toast('🚌 Eingestiegen! Nächster Halt: '+busStops[(i+1)%busStops.length].name,4);
+    }});
+  }else{
+    options.push({label:'🕒 Gerade kein Bus an der Haltestelle',disabled:true,run:()=>{}});
+  }
+  options.push({label:'Schließen',run:()=>{}});
+  openModal('🚏 Haltestelle '+stop.name,
+    'Linie 1 und 2 verbinden das Stadtzentrum, EDEKA, Flughafen-Ost, Neustadt, Parkhaus und Stadtpark. Halte an der Haltestelle Ausschau nach den fahrenden Bussen.',options);
+  return true;
+}
+function updateCityBuses(dt){
+  for(const bus of cityBuses){
+    if(bus.dwell>0){bus.dwell=Math.max(0,bus.dwell-dt);}
+    else{
+      const next=busStops[(bus.stopIndex+1)%busStops.length];
+      const dx=next.x-bus.x,dz=next.z-bus.z,dist=Math.hypot(dx,dz);
+      if(dist<.0001||dist<=bus.speed*dt){
+        bus.x=next.x;bus.z=next.z;bus.stopIndex=(bus.stopIndex+1)%busStops.length;
+        bus.dwell=8;
+        if(busRide.bus===bus)toast('🚏 '+next.name+' erreicht. E / AKTION zum Aussteigen.',3);
+      }else{
+        const t=bus.speed*dt/dist,previous=bus.heading;
+        bus.x+=dx*t;bus.z+=dz*t;
+        bus.heading=Math.atan2(dx,-dz);
+        if(busRide.bus===bus){
+          // Keep the user's view oriented naturally as the bus turns,
+          // without preventing manual touch look-around.
+          let delta=bus.heading-previous;
+          while(delta>Math.PI)delta-=Math.PI*2;
+          while(delta< -Math.PI)delta+=Math.PI*2;
+          player.cameraYaw+=delta;
+        }
+      }
+    }
+    bus.group.position.set(bus.x,0,bus.z);bus.group.rotation.y=-bus.heading;
+  }
+  if(busRide.bus){
+    const bus=busRide.bus;
+    player.x=bus.x;player.z=bus.z;player.y=0;
+    avatar.group.visible=false;
+  }
+}
+// Pedestrian crossings follow the vehicle phases: the walkers cross only
+// when the perpendicular traffic has red, and wait on the sidewalk otherwise.
+function pedestrianGreen(axis){
+  const cycle=elapsed%24;
+  return axis==='x'?cycle<10:(cycle>=12&&cycle<22);
+}
+function createPedestrianLights(){
+  const corners=[[0,0],[-105,0],[105,0],[0,-105],[0,105]];
+  for(const [x,z] of corners){
+    for(const axis of ['x','z']){
+      const walkX=axis==='x'?x-13.2:x+13.2;
+      const walkZ=axis==='x'?z+13.3:z-13.2;
+      cyl(scene,.15,4.7,'#6b8791',walkX,2.35,walkZ);
+      box(scene,1.15,2.10,.66,'#233a42',walkX,3.55,walkZ);
+      const red=sphere(scene,.38,'#f64d51',walkX,4.06,walkZ-.37);
+      const green=sphere(scene,.38,'#39894d',walkX,3.03,walkZ-.37);
+      // Mark the zebra crossing across the relevant road, not just its sign.
+      for(let k=-3;k<=3;k++){
+        if(axis==='x')box(scene,2.15,.09,1.7,'#e6e9df',x+k*2.55,.18,z+13.4);
+        else box(scene,1.7,.09,2.15,'#e6e9df',x+13.4,.18,z+k*2.55);
+      }
+      pedestrianLights.push({axis,x,z,red,green});
+      // One walker at every zebra crossing, waiting at its traffic lights.
+      const ped=makeHuman('#6f8b96','#c39b7e');
+      ped.group.scale.set(.84,.84,.84);scene.add(ped.group);
+      const w={axis,x,z,offset:-11.5,dir:1,speed:2.6,group:ped.group,legs:ped.legs};
+      crosswalkers.push(w);
+      ped.group.position.set(axis==='x'?x-11.5:x+13.4,0,axis==='x'?z+13.4:z-11.5);
+    }
+  }
+}
+function updatePedestrianLights(dt){
+  for(const signal of pedestrianLights){
+    const walk=pedestrianGreen(signal.axis);
+    signal.red.material=material(walk?'#54282c':'#ff343a',.35);
+    signal.green.material=material(walk?'#55f17b':'#23583e',.35);
+  }
+  for(const w of crosswalkers){
+    const walk=pedestrianGreen(w.axis);
+    if(walk){
+      w.offset+=w.dir*w.speed*dt;
+      if(w.offset>11.5){w.offset=11.5;w.dir=-1;}
+      if(w.offset< -11.5){w.offset=-11.5;w.dir=1;}
+    }
+    const nx=w.axis==='x'?w.x+w.offset:w.x+13.4;
+    const nz=w.axis==='x'?w.z+13.4:w.z+w.offset;
+    w.group.position.set(nx,0,nz);
+    w.group.rotation.y=w.axis==='x'?(w.dir>0?-Math.PI/2:Math.PI/2):(w.dir>0?Math.PI:0);
+    for(const [k,leg] of w.legs.entries())leg.rotation.x=walk?Math.sin(elapsed*10)*(k===0?.29:-.29):0;
+  }
 }
 
 function createTrafficLights(){
@@ -1170,16 +1482,18 @@ function createTrafficLights(){
       obstacles.push({x:postX,z:postZ,r:.60});
     }
   }
+  createPedestrianLights();
 }
 function signalGreen(axis){
   const cycle=(elapsed%24);
   return axis==='x'?cycle<10:(cycle>=12&&cycle<22);
 }
-function updateTrafficLights(){
+function updateTrafficLights(dt){
   for(const s of trafficLights){
     const green=signalGreen(s.axis);
     for(let i=0;i<3;i++)s.lamps[i].material=material(i===0?(green?'#482a30':'#ff2424'):i===1?((elapsed%24>=10&&elapsed%24<12)||(elapsed%24>=22)?'#ffe348':'#66542c'):(green?'#3afc63':'#21442f'),.4);
   }
+  updatePedestrianLights(dt);
 }
 function makeBicycle(x,z,color='#32b0a8'){
   const g=new THREE.Group();
@@ -1260,6 +1574,28 @@ function buildCity() {
       box(scene,8,.12,.22,'#d0cebf',t,.10,p);
     }
   }
+  // New eastern residential district extends the street grid without
+  // changing existing buildings, routes, or the airport approach.
+  const eastRoadX=[630,735,840,945];
+  for(const rx of eastRoadX){
+    box(scene,18,.09,520,'#40535b',rx,.035,165);
+    for(const sx of [-1,1])box(scene,2.3,.16,520,'#b0b4ae',rx+sx*10.4,.08,165);
+    for(let zz=-70;zz<=418;zz+=21)
+      if(![105,210,315,420].some(road=>Math.abs(road-zz)<15))
+        box(scene,.24,.14,8,'#e1e4d8',rx,.13,zz);
+  }
+  for(const rz of [105,210,315,420]){
+    box(scene,430,.09,18,'#40535b',742,.045,rz);
+    for(const sz of [-1,1])box(scene,430,.15,2.2,'#b0b4ae',742,.09,rz+sz*10.4);
+  }
+  for(const x of [577.5,682.5,787.5,892.5])
+    for(const z of [157.5,262.5,367.5]){
+      // Twelve more actual neighborhoods with solid buildings and sidewalks.
+      box(scene,84,.1,84,'#899283',x,.04,z);
+      genericBuilding(x,z,43+(x%3)*3,44+(z%3)*2,12+Math.floor(rng()*4)*4);
+      tree(x+35,z+36,.72);
+      streetLight(x-38,z-36);
+    }
   for(const x of additionalEastRoads){
     box(scene,18,.09,760,'#3f5056',x,.03,0);
     for(const side of [-1,1])box(scene,2.3,.16,760,'#a8a9a2',x+side*10.3,.08,0);
@@ -1369,15 +1705,27 @@ function createPrison(){
 }
 function makeHuman(clothes='#27384b',skin='#d5a785'){
   const g=new THREE.Group();
-  const body=box(g,.76,1.17,.37,clothes,0,1.42,0);
-  sphere(g,.36,skin,0,2.27,0);
-  box(g,.74,.14,.42,'#332920',0,2.58,0);
-  const l1=box(g,.30,.9,.31,'#273241',-.21,.48,0);
-  const l2=box(g,.30,.9,.31,'#273241',.21,.48,0);
-  box(g,.34,.17,.55,'#f0efed',-.21,.08,-.12);
-  box(g,.34,.17,.55,'#f0efed',.21,.08,-.12);
-  box(g,.23,.87,.27,skin,-.52,1.43,0);
-  box(g,.23,.87,.27,skin,.52,1.43,0);
+  const capsule=(radius,length,color,x,y,z,segments=8)=>{
+    const mesh=new THREE.Mesh(new THREE.CapsuleGeometry(radius,length,4,segments),material(color,.89));
+    mesh.position.set(x,y,z);g.add(mesh);return mesh;
+  };
+  // Rounded shoulders, natural oval head, limbs and shoes without blocky prisms.
+  const body=capsule(.34,.50,clothes,0,1.45,0,10);
+  body.scale.z=.75;
+  const neck=capsule(.115,.12,skin,0,2.03,0);
+  const face=sphere(g,.36,skin,0,2.33,-.02);face.scale.set(.93,1.07,.88);
+  const hair=sphere(g,.36,'#332920',0,2.59,.01);hair.scale.set(1,.34,1);
+  for(const side of [-1,1]){
+    sphere(g,.065,'#28333d',side*.145,2.38,-.34);
+    const arm=capsule(.12,.58,skin,side*.47,1.42,-.01);
+    arm.rotation.z=side*.09;
+  }
+  const l1=capsule(.145,.53,'#344550',-.19,.49,0);
+  const l2=capsule(.145,.53,'#344550',.19,.49,0);
+  for(const side of [-1,1]){
+    const shoe=sphere(g,.18,'#eff0ef',side*.19,.12,-.12);
+    shoe.scale.set(1,.6,1.35);
+  }
   return {group:g,legs:[l1,l2],body};
 }
 function createCar(color='#eec277',sport=false,kind='standard'){
@@ -1498,16 +1846,62 @@ function createNPCs(){
     npcs.push({g:npc.group,legs:npc.legs,axis,fixed,t,dir:i%3===0?-1:1,speed:.8+rng()*1.2,phase:rng()*5,robbed:false,stunned:0});
   }
 }
+// Driver NPCs visibly leave stationary traffic cars and get back in.
+function addTrafficDriver(car,color='#7189a1'){
+  const rider=makeHuman(color,'#caa07c');
+  rider.group.scale.set(.86,.86,.86);
+  rider.group.visible=false;scene.add(rider.group);
+  const hinge=new THREE.Group();
+  hinge.position.set(-1.22,1.30,0);
+  box(hinge,.13,.86,1.28,color,0,0,.2);
+  car.g.add(hinge);
+  car.driver=rider;
+  car.door=hinge;
+  car.parked=false;
+  car.parkElapsed=0;
+}
+function updateTrafficDriver(t,dt){
+  if(!t.driver)return;
+  if(!t.parked){
+    t.stopAfter-=dt;
+    t.driver.group.visible=false;
+    t.door.rotation.y=0;
+    if(t.stopAfter<=0){
+      t.parked=true;t.parkElapsed=0;
+      t.stopAfter=35+(Math.floor(Math.abs(t.x+t.z))%15);
+    }
+    return;
+  }
+  t.parkElapsed+=dt;
+  const time=t.parkElapsed,up=Math.min(1,time/1.0),down=Math.min(1,Math.max(0,(12-time)/1.2));
+  t.door.rotation.y=-.88*Math.min(up,down);
+  const person=t.driver.group;
+  if(time>1.0&&time<11){
+    const out=Math.min(1,(time-1)/2,(11-time)/2);
+    const dist=1.3+Math.max(0,out)*1.6;
+    const theta=t.g.rotation.y;
+    person.position.set(t.x-dist*Math.cos(theta),0,t.z+dist*Math.sin(theta));
+    person.rotation.y=theta+(t.dir<0?Math.PI*.2:-Math.PI*.2);
+    person.visible=true;
+    for(const limb of t.driver.legs)limb.rotation.x=Math.sin(elapsed*8)*.16;
+  }else person.visible=false;
+  if(time>=12){t.parked=false;t.parkElapsed=0;t.door.rotation.y=0;person.visible=false;}
+}
 function createTraffic(){
   for(let i=0;i<18;i++){
-    const c=createCar(['#889ca7','#b6aa99','#7f9291','#b4bac5','#b06f61','#6e8496'][i%6],i%7===0);
-    scene.add(c.group);
-    const axis=i%2?'x':'z', road=roads[(i+2)%roads.length];
+    const colors=['#889ca7','#b6aa99','#7f9291','#b4bac5','#b06f61','#6e8496'];
+    const car=createCar(colors[i%colors.length],i%7===0);
+    scene.add(car.group);
+    const axis=i%2?'x':'z',road=roads[(i+2)%roads.length];
     const dir=i%3===0?-1:1;
-    traffic.push({g:c.group,x:axis==='z'?road+(dir>0?3:-3):(-335+i*36),
-      z:axis==='x'?road+(dir>0?-3:3):(-335+i*36),axis,dir,speed:8+(i%5)*1.8});
+    const t={g:car.group,x:axis==='z'?road+(dir>0?3:-3):(-335+i*36),
+      z:axis==='x'?road+(dir>0?-3:3):(-335+i*36),
+      axis,dir,speed:8+(i%5)*1.8,french:false,stopAfter:11+i*2};
+    traffic.push(t);
+    if(i%3===0)addTrafficDriver(t,colors[i%colors.length]);
   }
 }
+
 let helicopter=null;
 let heliBlades=null;
 let patrolCar=null;
@@ -1763,7 +2157,7 @@ function createMountains(){
   solids.push({x:-38,z:-450,w:12,d:10});
 }
 function initialise(){
-  buildCity();
+  buildCity();createCityBuses();
   if(flight.side===1)createFranceRegion();createNPCs();createTraffic();createBicycles();collectiblesCreate();createPoliceAndHeli();createRobberyEvent();addMotorbike();
   buildHouse();
   avatar.group.position.set(player.x,0,player.z);
@@ -1772,7 +2166,7 @@ function initialise(){
 }
 function renderHUD(){
   $('cash').textContent=state.cash.toLocaleString('de-DE')+' €';
-  $('vehicle').textContent=flight.onboard?'✈️ Im Flugzeug':rail.onboard?'🚆 Im Zug':player.car?(player.car.bike?'🏍️ ':'🚗 ')+player.car.name:'🚶 Zu Fuß';
+  $('vehicle').textContent=flight.onboard?'✈️ Im Flugzeug':busRide.bus?'🚌 Im Stadtbus':rail.onboard?'🚆 Im Zug':player.car?(player.car.bike?'🏍️ ':'🚗 ')+player.car.name:'🚶 Zu Fuß';
   $('speed').textContent=player.car?Math.round(Math.abs(player.car.speed)*3.6)+' km/h · ⛽ '+Math.round(player.car.fuel)+'%'+(player.car.elevation>1?' · P'+Math.round(player.car.elevation/5):''):'0 km/h';
   $('progress').textContent='🏁 '+state.wins+' Siege';
   $('wanted').textContent=crimeState.wanted?'🚓 Fahndung '+crimeState.wanted+'/3':'🟢 Keine Fahndung';
@@ -1784,9 +2178,10 @@ function renderHUD(){
     '🇩🇪 CITY · Flughafen '+Math.round(distance)+' m '+bearing;
   document.body.classList.toggle('driving',!!player.car);
   document.body.classList.toggle('wanted',crimeState.wanted>0);
-  if(flight.onboard){$('mission').textContent='✈️ Flug nach '+airports[1-flight.stop].country+' · '+Math.round(flight.progress*100)+' % Strecke';}
+  if(busRide.bus){$('mission').textContent='🚌 Linie '+busRide.bus.routeId+' · Nächster Halt: '+busStops[(busRide.bus.stopIndex+1)%busStops.length].name+' · E / AKTION zum Aussteigen am Halt.';}
+  else if(flight.onboard){$('mission').textContent='✈️ Flug nach '+airports[1-flight.stop].country+' · '+Math.round(flight.progress*100)+' % Strecke';}
   else if(flight.side===1&&france.activeJob){$('mission').textContent='🇫🇷 Französischer Lieferjob: Folge dem grünen Marker zum Markt in Rivière. +200 € Spielgeld.';}
-  else if(flight.side===1){$('mission').textContent='🇫🇷 Bonjour! Erkunde 2.600 × 1.250 m Landschaft mit Weinbergen, Fluss, Brücken, Dörfern und Château. Gratis-Mietwagen neben dem Flughafen.';}
+  else if(flight.side===1){$('mission').textContent='🇫🇷 Bonjour! Auch in Frankreich fahren Autos! Bei Autos Rivière kannst du Renault, Peugeot und Citroën kaufen. Fluss, Château, Dörfer und Mietwagen bleiben.';}
   else if(rail.onboard){$('mission').textContent='🚆 Zugreise nach '+rail.stations[1-rail.stop].name+' · Ticket eingelöst';}
   else if(race){
     $('mission').textContent='🏁 Rennen! Checkpoint '+(race.index+1)+'/'+race.points.length+
@@ -1964,7 +2359,7 @@ function setCar(car){
   renderHUD();
 }
 function tryVehicle(){
-  if(showModal||!playing||rail.onboard||flight.onboard)return;
+  if(showModal||!playing||busRide.bus||rail.onboard||flight.onboard)return;
   if(edeka.carrying&&!player.car){toast('🛒 Stelle den Einkaufswagen ab, bevor du Auto fährst.',3);return;}
   if(player.car){setCar(null);return;}
   const car=nearestCar();
@@ -2154,7 +2549,9 @@ function updateWanted(dt){
 function interact(){
   if(!playing||showModal||crimeState.arrestTime>0)return;
   if(flight.onboard)return;
+  if(busRide.bus){busAction();return;}
   if(rail.onboard){trainSeatMenu();return;}
+  if(!player.car&&busAction())return;
   if(airportAction())return;
   if(!player.car&&franceAction())return;
   if(!player.car&&trainAction())return;
@@ -2228,7 +2625,7 @@ function updateFoot(dt){
   const walk=Math.sin(elapsed*(input.sprint?19:13))*(moving?.33:0);
   avatar.legs[0].rotation.x=walk;avatar.legs[1].rotation.x=-walk;
 }
-function jump(){if(player.car||rail.onboard||flight.onboard||!playing||showModal)return;if(player.y===0){player.vertical=9;toast('⬆ Spring! ',.8);}}
+function jump(){if(player.car||busRide.bus||rail.onboard||flight.onboard||!playing||showModal)return;if(player.y===0){player.vertical=9;toast('⬆ Spring! ',.8);}}
 function updateCar(dt){
   const c=player.car;
   if(!c)return;
@@ -2274,18 +2671,26 @@ function updateCar(dt){
 }
 function updateTraffic(dt){
   for(const t of traffic){
-    const nearSignal=trafficLights.some(s=>s.axis===t.axis&&
+    const isFrance=!!t.french;
+    const nearSignal=!isFrance&&trafficLights.some(s=>s.axis===t.axis&&
       (t.axis==='z'?Math.abs(t.x-s.x)<8&&Math.abs(t.z-s.z)<18:Math.abs(t.z-s.z)<8&&Math.abs(t.x-s.x)<18));
-    const nearClosedGate=rail.gateClosed&&t.axis==='x'&&Math.abs(t.z)<9&&
+    const nearClosedGate=!isFrance&&rail.gateClosed&&t.axis==='x'&&Math.abs(t.z)<9&&
       ((t.dir<0&&t.x>rail.x+14&&t.x<rail.x+34)||
       (t.dir>0&&t.x<rail.x-14&&t.x>rail.x-34));
-    const move=((!signalGreen(t.axis)&&nearSignal)||nearClosedGate)?0:t.speed*dt;
+    const shouldStop=(nearSignal&&!signalGreen(t.axis))||nearClosedGate||t.parked;
+    const move=shouldStop?0:t.speed*dt;
     if(t.axis==='z')t.z+=move*t.dir;
     else t.x+=move*t.dir;
-    if(t.x>364)t.x=-364;if(t.x< -364)t.x=364;
-    if(t.z>364)t.z=-364;if(t.z< -364)t.z=364;
+    if(isFrance){
+      if(t.x>4750)t.x=2350;if(t.x<2350)t.x=4750;
+      if(t.z>460)t.z=-460;if(t.z< -460)t.z=460;
+    }else{
+      if(t.x>364)t.x=-364;if(t.x< -364)t.x=364;
+      if(t.z>364)t.z=-364;if(t.z< -364)t.z=364;
+    }
     t.g.position.set(t.x,0,t.z);
     t.g.rotation.y=t.axis==='z'?(t.dir>0?Math.PI:0):(t.dir>0?-Math.PI/2:Math.PI/2);
+    updateTrafficDriver(t,dt);
     if(player.car&&near(t,player.car,3.9)&&Math.abs(player.car.speed)>2 && collisionCooldown<=0){
       player.car.health=Math.max(8,player.car.health-Math.min(20,Math.abs(player.car.speed)*.7));
       player.car.speed=0;
@@ -2294,6 +2699,7 @@ function updateTraffic(dt){
     }
   }
 }
+
 function updateNPCs(dt){
   for(const n of npcs){
     if(n.stunned>0)n.stunned=Math.max(0,n.stunned-dt);
@@ -2357,10 +2763,21 @@ function updateShopsRoof(){
   }
 }
 function updateCamera(dt){
+  if(busRide.bus&&firstPerson){
+    const bus=busRide.bus,h=bus.heading;
+    const eye=new THREE.Vector3(bus.x+1.6*Math.sin(h),2.65,bus.z-1.6*Math.cos(h));
+    camera.position.copy(eye);
+    const yaw=player.cameraYaw;
+    camera.lookAt(eye.x+Math.sin(yaw)*17,eye.y+player.camPitch*9,
+      eye.z-Math.cos(yaw)*17);
+    avatar.group.visible=false;return;
+  }
   if(rail.onboard&&firstPerson&&rail.train&&rail.interior){
-    const forward=rail.stop===0?1:-1;
-    const eye=new THREE.Vector3(rail.x+rail.interior.seat*.95,rail.interior.cameraY,
-      rail.train.position.z-forward*3.2);
+    const interior=rail.interior;
+    const seated=interior.seat!==0;
+    const eye=new THREE.Vector3(rail.x+(seated?interior.seat*1.12:(interior.walkX||0)),
+      seated?2.84:interior.cameraY,
+      rail.train.position.z+(interior.walkZ||0));
     camera.position.copy(eye);
     const yaw=player.cameraYaw;
     camera.lookAt(eye.x+Math.sin(yaw)*17,eye.y+player.camPitch*12,
@@ -2368,7 +2785,7 @@ function updateCamera(dt){
     avatar.group.visible=false;
     return;
   }
-  const tgt=flight.onboard?{x:flight.plane.position.x,y:flight.plane.position.y+5,z:flight.plane.position.z,yaw:flight.stop===0?Math.PI/2:-Math.PI/2}:rail.onboard?{x:rail.x,y:5,z:rail.train.position.z,yaw:Math.PI}:player.car?{x:player.car.x,y:1.4+(player.car.elevation||0),z:player.car.z,yaw:player.cameraYaw}:
+  const tgt=flight.onboard?{x:flight.plane.position.x,y:flight.plane.position.y+5,z:flight.plane.position.z,yaw:flight.stop===0?Math.PI/2:-Math.PI/2}:busRide.bus?{x:busRide.bus.x,y:2.1,z:busRide.bus.z,yaw:busRide.bus.heading}:rail.onboard?{x:rail.x,y:5,z:rail.train.position.z,yaw:Math.PI}:player.car?{x:player.car.x,y:1.4+(player.car.elevation||0),z:player.car.z,yaw:player.cameraYaw}:
     {x:player.x,y:player.y+1.6,z:player.z,yaw:player.cameraYaw};
   const angle=tgt.yaw;
   if(firstPerson){
@@ -2379,8 +2796,8 @@ function updateCamera(dt){
     camera.lookAt(ahead);
     avatar.group.visible=false;
   }else{
-    avatar.group.visible=!(player.car||rail.onboard||flight.onboard);
-    const distance=flight.onboard?33:(rail.onboard?21:(player.car?13:10));
+    avatar.group.visible=!(player.car||busRide.bus||rail.onboard||flight.onboard);
+    const distance=flight.onboard?33:(busRide.bus?20:(rail.onboard?21:(player.car?13:10)));
     const desired=new THREE.Vector3(
       tgt.x-Math.sin(angle)*distance,tgt.y+(player.car?6.8:5.4)+player.camPitch*5,tgt.z+Math.cos(angle)*distance);
     desired.y=Math.max(2.3,desired.y);
@@ -2409,6 +2826,7 @@ function drawMap(){
     c.fillRect(-88,(r-player.z)*scale-3,176,6);
   }
   const dots=[
+    ...busStops.map(stop=>({x:stop.x,z:stop.z,color:'#f7da82'})),
     {x:home.x,z:home.z,color:'#a8ed9b'},
     {x:edeka.x,z:edeka.z,color:'#f9e55a'},
     ...garages.map(g=>({x:g.x,z:g.z,color:'#a9eaff'})),
@@ -2417,6 +2835,7 @@ function drawMap(){
     {x:rail.x,z:0,color:rail.gateClosed?'#fa4141':'#e8e4ad'},
     ...airports.map(a=>({x:a.gate.x,z:a.gate.z,color:'#9bdcfb'})),
     ...(onFrance?france.landmarks.map(l=>({x:l.x,z:l.z,color:'#ffec9c'})):[]),
+    ...(onFrance&&france.carMarket?[{x:france.carMarket.x,z:france.carMarket.front,color:'#ffb77a'}]:[]),
     ...(onFrance&&france.activeJob?[{x:4100,z:150,color:'#64ff99'}]:[]),
     {x:station.x,z:station.z,color:'#36eea9'},
     {x:-27,z:21,color:'#fce277'},
@@ -2435,7 +2854,16 @@ function drawMap(){
 }
 function hint(){
   let text='';
-  if(!player.car&&near(player,edeka.cartStation,6)){
+  if(busRide.bus){text='🚌 Im Bus: E / AKTION an der Haltestelle aussteigen · V / 👁 Kamera';}
+  else if(rail.onboard){text=rail.interior.seat===0?'🚆 Wischen + Joystick/WASD: im Gang laufen · E / AKTION: Sitz wählen':'🚆 Du sitzt · E / AKTION: Aufstehen oder Platz wechseln';}
+  else if(france.carMarket&&!player.car&&near(player,{x:france.carMarket.x,z:france.carMarket.front-4},21)){
+    text='🇫🇷 E / AKTION: Renault, Peugeot oder Citroën kaufen';
+  }
+  else if(!player.car&&nearestBusStop()>=0){
+    const i=nearestBusStop();
+    text=busAtStop(i)?'🚌 E / AKTION: In Bus einsteigen':'🚏 E / AKTION: Haltestelle '+busStops[i].name;
+  }
+  else if(!player.car&&near(player,edeka.cartStation,6)){
     text=edeka.carrying?'🛒 E / AKTION: Einkaufswagen zurückstellen':'🛒 E / AKTION: Einkaufswagen nehmen';
   }
   else if(!player.car&&isInEdeka()){
@@ -2504,13 +2932,15 @@ function tick(t){
     input.side=Number(!!keys.KeyD||!!keys.ArrowRight)-Number(!!keys.KeyA||!!keys.ArrowLeft)+stickValue.x;
     input.forward=THREE.MathUtils.clamp(input.forward,-1,1);input.side=THREE.MathUtils.clamp(input.side,-1,1);
     input.sprint=!!keys.ShiftLeft||!!keys.ShiftRight||touchSprint;
-    if(crimeState.arrestTime>0||rail.onboard||flight.onboard||phoneIsOpen()){}else if(player.car)updateCar(dt);else updateFoot(dt);
+    if(crimeState.arrestTime>0||busRide.bus||rail.onboard||flight.onboard||phoneIsOpen()){}else if(player.car)updateCar(dt);else updateFoot(dt);
+    updateTrainWalk(dt);
     updateEdekaCart();
     updateRail(dt);
+    updateCityBuses(dt);
     updateFlight(dt);
     updateAIFlights();
     updateLevelCrossing(dt);
-    updateNPCs(dt);updateWanted(dt);updatePhoneResponders(dt);updateTrafficLights();updateTraffic(dt);updateBicycles(dt);updatePoliceAndHeli(dt);updateCrime(dt);updateMission(dt);updateShopsRoof();
+    updateNPCs(dt);updateWanted(dt);updatePhoneResponders(dt);updateTrafficLights(dt);updateTraffic(dt);updateBicycles(dt);updatePoliceAndHeli(dt);updateCrime(dt);updateMission(dt);updateShopsRoof();
   }
   updateCamera(dt);
   if(playing){
@@ -2568,7 +2998,7 @@ function setupControls(){
   }
   $('closeModal').addEventListener('click',closeModal);
   $('modal').addEventListener('click',e=>{if(e.target===$('modal'))closeModal();});
-  $('help').addEventListener('click',()=>openModal('🎮 Steuerung & Ziele','iPad: linker Joystick bewegt den Menschen bzw. lenkt das Auto. Gas und Bremse im Auto rechts. Wische rechts über die Stadt, um dich umzusehen. PC: WASD, E Aktion, F Ein-/Aussteigen, V Perspektive, Leertaste springen, Shift sprinten, R Rennen am blauen Marker. Der goldene Wagen ist kostenlos geliehen. Jobs bringen 350 €, Rennen bis 650 €. Der rote Sportwagen kostet 950 €. NEU: Flughafen im Osten (der Wegweiser zeigt die Entfernung). Flugticket am Terminal für 100 € kaufen, beim stehenden Flugzeug mit AKTION einsteigen und nach Frankreich fliegen. Rückflüge brauchen ebenfalls ein Ticket. Der Bahnübergang liegt westlich der City: Bei herannahendem Zug schließen Schranken automatisch – davor halten! NEU: Dein eigenes Wohnhaus liegt im Südwesten (Küche mit Toast, WC und Bett). Das rote Motorrad steht neben dem Haus, kostenlos fahren mit F. G = Schlagen, H = Spielfiguren berauben bzw. Einbruch an einer fremden Tür, E = Wertsachen mitnehmen. Alles nur im Spiel ohne Blut; die Polizei fahndet bei Straftaten. 📱 NEU 1.5: Im CITY MARKT Smartphone für 270 € kaufen, dann oben auf 🎒 INVENTAR und auf Smartphone aus der Tasche holen tippen. Vor deinem Gesicht erscheint das bedienbare Handy mit Blockwelt-Bauspiel, Snake, Stadtplan, Nachrichten und dem Telefon. Unter 110/112 werden ausschließlich fiktive Spielfiguren in City Racer gerufen, niemals echte Notrufstellen. Handy mit ✕ wegstecken. Berge mit Aussichtspunkt liegen nördlich der Stadt. NEU VERSION 1.4: Fünf Regionalflugzeuge sind zu sehen, vier davon fliegen KI-Landeanflüge. REGIONAL AIR fliegt jetzt häufiger und schneller; das Terminal zeigt die ungefähre Wartezeit. Im Regionalzug kannst du die Ich-Perspektive nutzen, durch die Fenster schauen und den Schaffner sehen. Drücke im Zug E bzw. AKTION für Fensterplatz links/rechts oder Mittelgang und V bzw. den Kamera-Knopf für Außenansicht. Die Regionalzüge haben jetzt echte Sitzreihen. NEU VERSION 1.3: Nach dem Flug landest du in einer eigenen französischen Landschaft, die mit 2.600 × 1.250 Metern genauso groß ist wie die CITY-Region. Entdecke das Flusstal mit Brücken, Weinberge, Lavendelfelder, drei französische Dörfer, einen Markt, ein Château, Wälder und Hügel. Am französischen Flughafen steht ein kostenloser Mietwagen. Beim grünen Paket-Symbol am Flughafen gibt es einen französischen Lieferjob mit 200 € Belohnung. Für Rückflug nach Deutschland brauchst du am französischen Automaten erneut ein Flugticket für 100 €. Beide Länder werden im Spielstand gemerkt.',[{label:'Alles klar!',primary:true,run:()=>{}}]));
+  $('help').addEventListener('click',()=>openModal('🎮 Steuerung & Ziele','iPad: linker Joystick bewegt den Menschen bzw. lenkt das Auto. Gas und Bremse im Auto rechts. Wische rechts über die Stadt, um dich umzusehen. PC: WASD, E Aktion, F Ein-/Aussteigen, V Perspektive, Leertaste springen, Shift sprinten, R Rennen am blauen Marker. Der goldene Wagen ist kostenlos geliehen. Jobs bringen 350 €, Rennen bis 650 €. Der rote Sportwagen kostet 950 €. NEU: Flughafen im Osten (der Wegweiser zeigt die Entfernung). Flugticket am Terminal für 100 € kaufen, beim stehenden Flugzeug mit AKTION einsteigen und nach Frankreich fliegen. Rückflüge brauchen ebenfalls ein Ticket. Der Bahnübergang liegt westlich der City: Bei herannahendem Zug schließen Schranken automatisch – davor halten! NEU: Dein eigenes Wohnhaus liegt im Südwesten (Küche mit Toast, WC und Bett). Das rote Motorrad steht neben dem Haus, kostenlos fahren mit F. G = Schlagen, H = Spielfiguren berauben bzw. Einbruch an einer fremden Tür, E = Wertsachen mitnehmen. Alles nur im Spiel ohne Blut; die Polizei fahndet bei Straftaten. 📱 NEU 1.5: Im CITY MARKT Smartphone für 270 € kaufen, dann oben auf 🎒 INVENTAR und auf Smartphone aus der Tasche holen tippen. Vor deinem Gesicht erscheint das bedienbare Handy mit Blockwelt-Bauspiel, Snake, Stadtplan, Nachrichten und dem Telefon. Unter 110/112 werden ausschließlich fiktive Spielfiguren in City Racer gerufen, niemals echte Notrufstellen. Handy mit ✕ wegstecken. Berge mit Aussichtspunkt liegen nördlich der Stadt. NEU VERSION 1.8: CITY hat zwölf weitere Gebäude und rundere Menschen und Laternen. Das große Schild BAHNÜBERGANG ist weg; Schranken und Warnlampen bleiben. Zwei Stadtbusse fahren durch sechs Haltestellen. Busse halten: Am H-Zeichen mit E/AKTION kostenlos einsteigen und am Halt mit E/AKTION aussteigen. Im Zug kannst du nach Aufstehen mit WASD oder dem iPad-Joystick durch den Mittelgang aller drei Wagen laufen. In Deutschland steigen einige Fahrer aus ihren Autos aus, gehen auf den Gehweg und steigen wieder ein. Fußgängerampeln zeigen Rot und Grün: Überquere die Straße bei Grün; die NPCs warten bei Rot. In Frankreich fahren sechzehn Autos mit verschiedenen Karosserien; bei AUTOS RIVIÈRE kannst du Renault 5, Peugeot 3008 und Citroën C3 mit Spielgeld kaufen. NEU VERSION 1.4: Fünf Regionalflugzeuge sind zu sehen, vier davon fliegen KI-Landeanflüge. REGIONAL AIR fliegt jetzt häufiger und schneller; das Terminal zeigt die ungefähre Wartezeit. Im Regionalzug kannst du die Ich-Perspektive nutzen, durch die Fenster schauen und den Schaffner sehen. Drücke im Zug E bzw. AKTION zum Aufstehen oder für einen Sitzplatz. Während du im Mittelgang stehst, kannst du mit Joystick/WASD wirklich durch alle drei Wagen laufen. V bzw. der Kamera-Knopf wechselt zur Außenansicht. Zwei Stadtbuslinien fahren über sechs Haltestellen. Busse halten etwa 8 Sekunden; stehe an der Haltestelle, drücke E/AKTION zum kostenlosen Einsteigen, fahre mit und steige an einem Halt per E/AKTION wieder aus. Die Regionalzüge haben jetzt echte Sitzreihen. NEU VERSION 1.3: Nach dem Flug landest du in einer eigenen französischen Landschaft, die mit 2.600 × 1.250 Metern genauso groß ist wie die CITY-Region. Entdecke das Flusstal mit Brücken, Weinberge, Lavendelfelder, drei französische Dörfer, einen Markt, ein Château, Wälder und Hügel. Am französischen Flughafen steht ein kostenloser Mietwagen. Beim grünen Paket-Symbol am Flughafen gibt es einen französischen Lieferjob mit 200 € Belohnung. Für Rückflug nach Deutschland brauchst du am französischen Automaten erneut ein Flugticket für 100 €. Beide Länder werden im Spielstand gemerkt.',[{label:'Alles klar!',primary:true,run:()=>{}}]));
   $('fullscreen').addEventListener('click',()=>{const e=document.documentElement;if(document.fullscreenElement)document.exitFullscreen();else if(e.requestFullscreen)e.requestFullscreen().catch(()=>toast('Vollbild nicht verfügbar'));});
   $('start').addEventListener('click',()=>{$('veil').style.display='none';playing=true;lastFrame=performance.now();toast('Willkommen in City Racer! Folge dem gelben Marker.',4);});
   const area=$('stick');let pointer=null;
